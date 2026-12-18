@@ -1,0 +1,156 @@
+name: Android
+
+on:
+  pull_request:
+  push:
+    branches: [develop]
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  # Feature branches get a separately installable preview, never the signing key.
+  PREVIEW: ${{ github.event_name == 'workflow_dispatch' && github.ref != 'refs/heads/develop' }}
+  RELEASE: ${{ github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v') }}
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    outputs:
+      preview: ${{ env.PREVIEW }}
+      release: ${{ env.RELEASE }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Typecheck mobile and core
+        run: pnpm --filter '@trip-weather/mobile...' typecheck
+
+      - uses: actions/setup-java@v5
+        if: github.event_name != 'pull_request'
+        with:
+          distribution: temurin
+          java-version: 17
+      - name: Build standalone Android app
+        if: github.event_name != 'pull_request'
+        working-directory: apps/mobile
+        env:
+          NODE_ENV: production
+        run: |
+          sdkmanager 'platforms;android-37.0' 'build-tools;37.0.0' 'ndk;27.1.12297006' 'cmake;3.22.1'
+          pnpm exec expo prebuild --platform android --no-install
+          cd android
+          # Expo signs release builds with its debug key. Keep that only for previews.
+          cat >> app/build.gradle <<'GRADLE'
+
+          android {
+              defaultConfig {
+                  versionCode = System.getenv('GITHUB_RUN_NUMBER').toInteger() + 1
+                  if (System.getenv('RELEASE').toBoolean()) {
+                      versionName System.getenv('GITHUB_REF_NAME').substring(1)
+                  }
+              }
+              buildTypes.release {
+                  if (System.getenv('PREVIEW').toBoolean()) {
+                      applicationIdSuffix '.preview'
+                  } else {
+                      signingConfig = null
+                  }
+              }
+          }
+          GRADLE
+          tasks=(:app:assembleRelease)
+          if [[ "$RELEASE" == true ]]; then tasks+=(:app:bundleRelease); fi
+          ./gradlew --no-daemon --max-workers=2 "${tasks[@]}"
+          if [[ "$PREVIEW" != true ]]; then
+            mkdir unsigned
+            mv app/build/outputs/apk/release/app-release-unsigned.apk unsigned/
+            if [[ "$RELEASE" == true ]]; then
+              mv app/build/outputs/bundle/release/app-release.aab unsigned/
+            fi
+          fi
+      - uses: actions/upload-artifact@v6
+        if: env.PREVIEW == 'true'
+        with:
+          name: trip-weather-preview
+          path: apps/mobile/android/app/build/outputs/apk/release/app-release.apk
+          if-no-files-found: error
+          compression-level: 0
+      - uses: actions/upload-artifact@v6
+        if: github.event_name != 'pull_request' && env.PREVIEW != 'true'
+        with:
+          name: android-unsigned
+          path: apps/mobile/android/unsigned/
+          if-no-files-found: error
+          retention-days: 1
+          compression-level: 0
+
+  sign:
+    needs: build
+    if: github.event_name != 'pull_request' && needs.build.outputs.preview != 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment: android-signing
+    permissions: {}
+    steps:
+      # Do not check out or execute project code in the job with the private key.
+      - uses: actions/download-artifact@v7
+        with:
+          name: android-unsigned
+      - name: Install Android signing tools
+        run: sdkmanager 'build-tools;37.0.0'
+      - name: Sign and verify packages
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+        run: |
+          set -eu
+          : "${ANDROID_KEYSTORE_BASE64:?Missing Android keystore}" "${ANDROID_KEYSTORE_PASSWORD:?Missing keystore password}"
+          key=$(mktemp)
+          trap 'rm -f "$key"' EXIT
+          printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 --decode > "$key"
+          tools="$ANDROID_HOME/build-tools/37.0.0"
+          "$tools/zipalign" -P 16 4 app-release-unsigned.apk aligned.apk
+          "$tools/apksigner" sign --ks "$key" --ks-key-alias trip-weather \
+            --ks-pass env:ANDROID_KEYSTORE_PASSWORD --out trip-weather.apk aligned.apk
+          "$tools/apksigner" verify --print-certs trip-weather.apk
+          if [[ "$RELEASE" == true ]]; then
+            jarsigner -keystore "$key" -storepass:env ANDROID_KEYSTORE_PASSWORD \
+              -signedjar trip-weather.aab app-release.aab trip-weather
+            jarsigner -verify trip-weather.aab
+          fi
+      - uses: actions/upload-artifact@v6
+        with:
+          name: trip-weather-android
+          path: |
+            trip-weather.apk
+            trip-weather.aab
+          if-no-files-found: error
+          compression-level: 0
+
+  publish:
+    needs: [build, sign]
+    if: needs.build.outputs.release == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v7
+        with:
+          name: trip-weather-android
+      - name: Publish GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" \
+            --verify-tag --generate-notes trip-weather.apk trip-weather.aab
