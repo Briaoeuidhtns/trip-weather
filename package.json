@@ -1,27 +1,15 @@
 {
-  "name": "route-weather",
-  "version": "0.1.0",
+  "name": "trip-weather-monorepo",
+  "version": "0.2.0",
   "private": true,
-  "type": "module",
+  "packageManager": "pnpm@10.12.1",
   "scripts": {
-    "dev": "vite --host 0.0.0.0",
-    "build": "tsc -b && vite build",
-    "preview": "vite preview --host 0.0.0.0"
-  },
-  "dependencies": {
-    "@tanstack/react-query": "^5.101.0",
-    "@tanstack/react-router": "^1.170.16",
-    "@vitejs/plugin-react": "latest",
-    "lucide-react": "latest",
-    "react": "latest",
-    "react-dom": "latest",
-    "recharts": "latest",
-    "typescript": "latest",
-    "vite": "latest"
-  },
-  "devDependencies": {
-    "@types/react": "latest",
-    "@types/react-dom": "latest"
-  },
-  "packageManager": "pnpm@10.12.1"
+    "dev": "pnpm --filter @trip-weather/web dev",
+    "dev:web": "pnpm --filter @trip-weather/web dev",
+    "dev:mobile": "pnpm --filter @trip-weather/mobile start",
+    "build": "pnpm --filter @trip-weather/web build",
+    "build:web": "pnpm --filter @trip-weather/web build",
+    "preview": "pnpm --filter @trip-weather/web preview",
+    "typecheck": "pnpm -r typecheck"
+  }
 }

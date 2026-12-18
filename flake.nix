@@ -1,5 +1,5 @@
 {
-  description = "Route weather React SPA";
+  description = "Trip Weather monorepo (static web SPA + Expo React Native app)";
 
   inputs = {
     nixpkgs.url = "github:NixOS/nixpkgs/nixos-unstable";
@@ -18,13 +18,12 @@
           appSrc = lib.fileset.toSource {
             root = ./.;
             fileset = lib.fileset.unions [
-              ./index.html
               ./package.json
+              ./pnpm-workspace.yaml
               ./pnpm-lock.yaml
-              ./src
-              ./tsconfig.app.json
-              ./tsconfig.json
-              ./vite.config.ts
+              ./packages/core
+              ./apps/web
+              ./apps/mobile/package.json
             ];
           };
           pnpmConfigHook10 = pkgs.pnpmConfigHook.overrideAttrs (prevAttrs: {
@@ -32,7 +31,7 @@
           });
           bundle = pkgs.stdenvNoCC.mkDerivation (finalAttrs: {
             pname = "route-weather";
-            version = "0.1.0";
+            version = "0.2.0";
             src = appSrc;
 
             nativeBuildInputs = [
@@ -44,18 +43,18 @@
               inherit (finalAttrs) pname version src;
               fetcherVersion = 3;
               pnpm = pkgs.pnpm_10;
-              hash = "sha256-VJzrOHUmWmLhBl8jxWbZsXK9M0JzN9Gxj7VMmNUsUZ0=";
+              hash = "sha256-bOT/JpoWcYrhyaIwfSca0GpuxKA1ChXjPPtQNTfuzck=";
             };
 
             buildPhase = ''
               runHook preBuild
-              pnpm build
+              pnpm --filter @trip-weather/web build
               runHook postBuild
             '';
 
             installPhase = ''
               runHook preInstall
-              cp -r dist $out
+              cp -r apps/web/dist $out
               runHook postInstall
             '';
           });

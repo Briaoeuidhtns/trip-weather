@@ -1,5 +1,10 @@
 node_modules
 dist
+apps/web/dist
+apps/mobile/.expo
+apps/mobile/dist
+apps/mobile/ios
+apps/mobile/android
 .pnpm-home
 .direnv
 .playwright-mcp

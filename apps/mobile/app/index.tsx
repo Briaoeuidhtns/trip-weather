@@ -1,0 +1,1473 @@
+import React, { useEffect, useMemo, useState } from 'react';
+import DateTimePicker from '@react-native-community/datetimepicker';
+import { useQuery } from '@tanstack/react-query';
+import * as Haptics from 'expo-haptics';
+import * as Linking from 'expo-linking';
+import * as Location from 'expo-location';
+import { useRouter } from 'expo-router';
+import { useShareIntentContext } from 'expo-share-intent';
+import {
+  ActivityIndicator,
+  Alert,
+  Platform,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  TextInput,
+  View,
+} from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
+import {
+  ArrowUpDown,
+  Bookmark,
+  BookmarkCheck,
+  Clock,
+  CloudRain,
+  Compass,
+  ExternalLink,
+  Eye,
+  Layers,
+  LocateFixed,
+  Mountain,
+  Navigation,
+  Radio,
+  Sparkles,
+  Sun,
+  Wind,
+  X,
+} from 'lucide-react-native';
+import {
+  buildGoogleMapsNavUrl,
+  buildRouteWeather,
+  distanceFromStartMiles,
+  evaluateRouteAtDeparture,
+  FAR_FROM_START_MILES,
+  formatDayTime,
+  formatDistance,
+  formatDuration,
+  formatElevation,
+  formatOffsetLabel,
+  formatTemp,
+  formatTime,
+  formatVisibility,
+  labelPlace,
+  resolveGoogleMapsShareUrl,
+  searchLocations,
+  type CachedRouteBase,
+  type GeocodeResult,
+  type MapLayer,
+  type SavedTrip,
+  type UnitSystem,
+} from '@trip-weather/core';
+import { LivingSkyRibbon } from '../src/components/LivingSkyRibbon';
+import { RouteMap } from '../src/components/RouteMap';
+import { WeatherGlyph } from '../src/components/WeatherGlyph';
+import { WeatherSparkChart } from '../src/components/WeatherSparkChart';
+import { WindshieldCompass } from '../src/components/WindshieldCompass';
+import { startCopilotSession } from '../src/services/copilotTask';
+import {
+  buildOverlayPayload,
+  canDrawOverlays,
+  hideWeatherOverlay,
+  isOverlaySupported,
+  isOverlayVisible,
+  requestOverlayPermission,
+  showWeatherOverlay,
+  subscribeOverlayCancelled,
+} from '../src/services/overlay';
+import {
+  loadLastRouteBase,
+  loadSavedTrips,
+  loadUnits,
+  saveLastRouteBase,
+  saveTripsList,
+  saveUnits,
+} from '../src/services/storage';
+
+const SAMPLE_DRIVES = [
+  { label: 'Denver → Moab', from: 'Denver, CO', to: 'Moab, UT' },
+  { label: 'Seattle → Bend', from: 'Seattle, WA', to: 'Bend, OR' },
+  { label: 'SF → Lake Tahoe', from: 'San Francisco, CA', to: 'South Lake Tahoe, CA' },
+];
+
+type SubmittedTrip = {
+  from: string;
+  to: string;
+  waypoints: string[];
+  departAtMs: number;
+};
+
+export default function HomeScreen() {
+  const router = useRouter();
+  const { hasShareIntent, shareIntent, resetShareIntent } = useShareIntentContext();
+
+  const [from, setFrom] = useState('');
+  const [to, setTo] = useState('');
+  const [waypoints, setWaypoints] = useState<string[]>([]);
+  const [departAt, setDepartAt] = useState<Date>(() => new Date());
+  const [showDatePicker, setShowDatePicker] = useState(false);
+  const [units, setUnits] = useState<UnitSystem>('imperial');
+  const [submitted, setSubmitted] = useState<SubmittedTrip | null>(null);
+  const [offlineBase, setOfflineBase] = useState<CachedRouteBase | null>(null);
+  const [savedTrips, setSavedTrips] = useState<SavedTrip[]>([]);
+  const [selectedIndex, setSelectedIndex] = useState(0);
+  const [mapLayer, setMapLayer] = useState<MapLayer>('temp');
+  const [previewOffsetHours, setPreviewOffsetHours] = useState(0);
+  const [bannerText, setBannerText] = useState('');
+  const [locatingField, setLocatingField] = useState<'from' | 'to' | null>(null);
+  const [activeAutocomplete, setActiveAutocomplete] = useState<'from' | 'to' | null>(null);
+  const [suggestions, setSuggestions] = useState<GeocodeResult[]>([]);
+  const [isSearchingLocations, setIsSearchingLocations] = useState(false);
+  const [overlayOn, setOverlayOn] = useState(false);
+  const hasUserEditedFromRef = React.useRef(false);
+
+  async function resolveCurrentLocation(promptPermission: boolean): Promise<{
+    coord: { lat: number; lon: number };
+    label: string;
+  } | null> {
+    try {
+      const existing = await Location.getForegroundPermissionsAsync();
+      let granted = existing.status === 'granted';
+      if (!granted && promptPermission) {
+        const requested = await Location.requestForegroundPermissionsAsync();
+        granted = requested.status === 'granted';
+      }
+      if (!granted) return null;
+
+      const loc =
+        (await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Balanced }).catch(() => null)) ??
+        (await Location.getLastKnownPositionAsync());
+      if (!loc) return null;
+
+      const coord = { lat: loc.coords.latitude, lon: loc.coords.longitude };
+      let prefix = 'Current location';
+      try {
+        const [place] = await Location.reverseGeocodeAsync({
+          latitude: coord.lat,
+          longitude: coord.lon,
+        });
+        const cityRegion = [place?.city ?? place?.subregion, place?.region].filter(Boolean).join(', ');
+        if (cityRegion) prefix = cityRegion;
+      } catch {
+        // Fallback to "Current location"
+      }
+
+      return {
+        coord,
+        label: `${prefix} (${coord.lat.toFixed(4)}, ${coord.lon.toFixed(4)})`,
+      };
+    } catch {
+      return null;
+    }
+  }
+
+  // Restore saved preferences, offline last trip, and default `From` to current GPS location
+  useEffect(() => {
+    void (async () => {
+      const [storedUnits, storedTrips, cachedBase] = await Promise.all([
+        loadUnits(),
+        loadSavedTrips(),
+        loadLastRouteBase(),
+      ]);
+      setUnits(storedUnits);
+      setSavedTrips(storedTrips);
+      if (cachedBase) {
+        setOfflineBase(cachedBase);
+      }
+
+      setLocatingField('from');
+      const current = await resolveCurrentLocation(true);
+      setLocatingField(null);
+      if (current && !hasUserEditedFromRef.current) {
+        setFrom((prev) => (prev.trim().length === 0 ? current.label : prev));
+      }
+    })();
+
+    const unsubCancelled = subscribeOverlayCancelled(() => {
+      setOverlayOn(false);
+    });
+    return () => unsubCancelled();
+  }, []);
+
+  // Handle Google Maps Share Sheet imports (maps.app.goo.gl & full Google Maps URLs)
+  useEffect(() => {
+    if (!hasShareIntent) return;
+    const sharedPayload = shareIntent.webUrl ?? shareIntent.text ?? '';
+    if (!sharedPayload) return;
+
+    void (async () => {
+      const parsed = await resolveGoogleMapsShareUrl(sharedPayload);
+      resetShareIntent();
+      if (!parsed || (!parsed.from && !parsed.to)) {
+        setBannerText('Could not read route from shared link.');
+        return;
+      }
+
+      let nextFrom = parsed.from ?? '';
+      const nextTo = parsed.to ?? to;
+
+      // If Google Maps only shared a destination, fill origin with current GPS location
+      if (!nextFrom) {
+        try {
+          const perm = await Location.requestForegroundPermissionsAsync();
+          if (perm.status === 'granted') {
+            const loc = await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Balanced });
+            nextFrom = `Current location (${loc.coords.latitude.toFixed(4)}, ${loc.coords.longitude.toFixed(4)})`;
+          }
+        } catch {
+          nextFrom = from;
+        }
+      }
+
+      const now = new Date();
+      setFrom(nextFrom || from);
+      setTo(nextTo);
+      setWaypoints(parsed.waypoints);
+      setDepartAt(now);
+      setPreviewOffsetHours(0);
+      setSelectedIndex(0);
+      setBannerText('Imported route from Google Maps');
+      setSubmitted({
+        from: nextFrom || from,
+        to: nextTo,
+        waypoints: parsed.waypoints,
+        departAtMs: now.getTime(),
+      });
+    })();
+  }, [hasShareIntent, shareIntent]);
+
+  // Handle deep links from static web app (?from=...&to=...&departAt=...)
+  useEffect(() => {
+    const handleUrl = (url: string) => {
+      const parsed = Linking.parse(url);
+      const qFrom = typeof parsed.queryParams?.from === 'string' ? parsed.queryParams.from : undefined;
+      const qTo = typeof parsed.queryParams?.to === 'string' ? parsed.queryParams.to : undefined;
+      if (qFrom && qTo) {
+        const now = new Date();
+        setFrom(qFrom);
+        setTo(qTo);
+        setWaypoints([]);
+        setDepartAt(now);
+        setPreviewOffsetHours(0);
+        setSubmitted({ from: qFrom, to: qTo, waypoints: [], departAtMs: now.getTime() });
+      }
+    };
+
+    void Linking.getInitialURL().then((url) => {
+      if (url) handleUrl(url);
+    });
+    const sub = Linking.addEventListener('url', ({ url }) => handleUrl(url));
+    return () => sub.remove();
+  }, []);
+
+  // Debounced location autocomplete
+  useEffect(() => {
+    if (!activeAutocomplete) {
+      setSuggestions([]);
+      setIsSearchingLocations(false);
+      return;
+    }
+    const query = (activeAutocomplete === 'from' ? from : to).trim();
+    if (query.length < 2 || /\(-?\d+\.\d+,\s*-?\d+\.\d+\)/.test(query)) {
+      setSuggestions([]);
+      setIsSearchingLocations(false);
+      return;
+    }
+
+    let isActive = true;
+    const controller = new AbortController();
+    const timer = setTimeout(() => {
+      setIsSearchingLocations(true);
+      searchLocations(query, controller.signal)
+        .then((res) => {
+          if (isActive) setSuggestions(res);
+        })
+        .catch(() => {
+          if (isActive) setSuggestions([]);
+        })
+        .finally(() => {
+          if (isActive) setIsSearchingLocations(false);
+        });
+    }, 200);
+
+    return () => {
+      isActive = false;
+      controller.abort();
+      clearTimeout(timer);
+    };
+  }, [activeAutocomplete, from, to]);
+
+  const routeQuery = useQuery({
+    queryKey: submitted
+      ? ['route-weather', submitted.from, submitted.to, submitted.waypoints.join('|'), submitted.departAtMs]
+      : ['route-weather-idle'],
+    queryFn: async () => {
+      if (!submitted) throw new Error('Missing route');
+      const result = await buildRouteWeather(
+        submitted.from,
+        submitted.to,
+        new Date(submitted.departAtMs),
+        units,
+        submitted.waypoints,
+      );
+      await saveLastRouteBase(result.base);
+      setOfflineBase(result.base);
+      return result;
+    },
+    enabled: submitted !== null,
+    staleTime: 10 * 60_000,
+  });
+
+  // Active route: live query result, or offline cached fallback if user opens app in a mountain dead zone!
+  const activeRoute = useMemo(() => {
+    const base = routeQuery.data?.base ?? (submitted ? null : offlineBase);
+    if (!base) return null;
+    const baseDepart = routeQuery.data?.departAt ?? departAt;
+    const targetDepart =
+      previewOffsetHours === 0
+        ? baseDepart
+        : new Date(baseDepart.getTime() + previewOffsetHours * 3_600_000);
+    return evaluateRouteAtDeparture(base, targetDepart, units);
+  }, [departAt, offlineBase, previewOffsetHours, routeQuery.data, submitted, units]);
+
+  const selectedPoint = activeRoute ? activeRoute.points[selectedIndex] ?? activeRoute.points[0] : null;
+  const isSaved = Boolean(
+    activeRoute &&
+      savedTrips.some((t) => t.from === activeRoute.fromLabel && t.to === activeRoute.toLabel),
+  );
+
+  function planTrip(nextFrom: string, nextTo: string, nextDepart: Date = departAt, nextWaypoints: string[] = []) {
+    const trimmedFrom = nextFrom.trim();
+    const trimmedTo = nextTo.trim();
+    if (!trimmedFrom || !trimmedTo) {
+      Alert.alert('Enter a route', 'Please enter both a starting location and destination.');
+      return;
+    }
+    hasUserEditedFromRef.current = true;
+    setActiveAutocomplete(null);
+    setPreviewOffsetHours(0);
+    setSelectedIndex(0);
+    setBannerText('');
+    setFrom(trimmedFrom);
+    setTo(trimmedTo);
+    setWaypoints(nextWaypoints);
+    setDepartAt(nextDepart);
+    setSubmitted({
+      from: trimmedFrom,
+      to: trimmedTo,
+      waypoints: nextWaypoints,
+      departAtMs: nextDepart.getTime(),
+    });
+  }
+
+  async function fillCurrentLocation(field: 'from' | 'to') {
+    setLocatingField(field);
+    try {
+      const current = await resolveCurrentLocation(true);
+      if (!current) {
+        Alert.alert('Location needed', 'Enable location access to use your current position.');
+        return;
+      }
+      if (field === 'from') {
+        hasUserEditedFromRef.current = true;
+        setFrom(current.label);
+      } else {
+        setTo(current.label);
+      }
+    } finally {
+      setLocatingField(null);
+    }
+  }
+
+  async function handleToggleUnits() {
+    const next: UnitSystem = units === 'imperial' ? 'metric' : 'imperial';
+    setUnits(next);
+    await saveUnits(next);
+    void Haptics.selectionAsync();
+  }
+
+  async function handleToggleSaveTrip() {
+    if (!activeRoute) return;
+    let next: SavedTrip[];
+    if (isSaved) {
+      next = savedTrips.filter(
+        (t) => !(t.from === activeRoute.fromLabel && t.to === activeRoute.toLabel),
+      );
+    } else {
+      const newTrip: SavedTrip = {
+        id: `${Date.now()}`,
+        name: `${activeRoute.fromLabel.split(',')[0]} → ${activeRoute.toLabel.split(',')[0]}`,
+        from: activeRoute.fromLabel,
+        to: activeRoute.toLabel,
+        createdAtMs: Date.now(),
+      };
+      next = [newTrip, ...savedTrips].slice(0, 8);
+    }
+    setSavedTrips(next);
+    await saveTripsList(next);
+    void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+  }
+
+  async function confirmStartProximityAndRun(proceed: () => Promise<void>) {
+    if (!activeRoute) return;
+
+    const current = await resolveCurrentLocation(false);
+    if (current) {
+      const milesAway = distanceFromStartMiles(current.coord, activeRoute);
+      if (milesAway > FAR_FROM_START_MILES) {
+        void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Warning);
+        Alert.alert(
+          'Far from route start',
+          `You're about ${formatDistance(milesAway, units)} from ${activeRoute.fromLabel}. Re-plan from your current location instead?`,
+          [
+            {
+              text: 'Re-plan from here',
+              onPress: () => planTrip(current.label, activeRoute.toLabel, new Date()),
+            },
+            {
+              text: 'Start anyway',
+              onPress: () => void proceed(),
+            },
+            { text: 'Cancel', style: 'cancel' },
+          ],
+        );
+        return;
+      }
+    }
+
+    await proceed();
+  }
+
+  async function launchGoogleMaps(withCopilot: boolean) {
+    if (!activeRoute) return;
+    const navUrl = buildGoogleMapsNavUrl(activeRoute, { startNavigation: true });
+
+    if (withCopilot) {
+      try {
+        await startCopilotSession(activeRoute, { voiceEnabled: true, units });
+        void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+      } catch (err) {
+        const message = err instanceof Error ? err.message : 'Could not start Co-Pilot.';
+        Alert.alert('Co-Pilot setup', message);
+        return;
+      }
+    }
+
+    const canOpen = await Linking.canOpenURL(navUrl);
+    if (canOpen) {
+      await Linking.openURL(navUrl);
+    } else {
+      Alert.alert('Google Maps unavailable', 'Could not open Google Maps on this device.');
+    }
+
+    if (withCopilot) {
+      router.push('/copilot');
+    }
+  }
+
+  function handleOpenGoogleMaps(withCopilot: boolean) {
+    void confirmStartProximityAndRun(() => launchGoogleMaps(withCopilot));
+  }
+
+  function handleOpenCopilotHudOnly() {
+    if (!activeRoute) return;
+    void confirmStartProximityAndRun(async () => {
+      try {
+        await startCopilotSession(activeRoute, { voiceEnabled: true, units });
+        router.push('/copilot');
+      } catch (err) {
+        Alert.alert('Co-Pilot setup', err instanceof Error ? err.message : 'Could not start Co-Pilot.');
+      }
+    });
+  }
+
+  async function handleToggleOverlayQuick() {
+    if (!activeRoute || !selectedPoint) return;
+
+    const currentlyVisible = await isOverlayVisible();
+    if (currentlyVisible) {
+      await hideWeatherOverlay();
+      setOverlayOn(false);
+      void Haptics.selectionAsync();
+      return;
+    }
+
+    const allowed = await canDrawOverlays();
+    if (!allowed) {
+      Alert.alert(
+        'Allow floating overlay',
+        'Enable "Display over other apps" for Trip Weather so the mini weather pill can float over Google Maps.',
+        [
+          { text: 'Open Settings', onPress: () => void requestOverlayPermission() },
+          { text: 'Cancel', style: 'cancel' },
+        ],
+      );
+      return;
+    }
+
+    const shown = await showWeatherOverlay(
+      buildOverlayPayload(selectedPoint, [], units),
+    );
+    setOverlayOn(shown);
+    void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+  }
+
+  function applyQuickDepart(preset: 'now' | '+2h' | 'tomorrow8am') {
+    const next = new Date();
+    if (preset === '+2h') next.setHours(next.getHours() + 2);
+    if (preset === 'tomorrow8am') {
+      next.setDate(next.getDate() + 1);
+      next.setHours(8, 0, 0, 0);
+    }
+    setDepartAt(next);
+    void Haptics.selectionAsync();
+  }
+
+  return (
+    <SafeAreaView style={styles.safe} edges={['top']}>
+      <ScrollView
+        contentContainerStyle={styles.scroll}
+        keyboardShouldPersistTaps="handled"
+        showsVerticalScrollIndicator={false}
+      >
+        {/* Top Bar */}
+        <View style={styles.topbar}>
+          <View style={styles.brandRow}>
+            <View style={styles.brandBadge}>
+              <WeatherGlyph kind="partly-cloudy" isDay size={26} />
+            </View>
+            <View>
+              <Text style={styles.brandTitle}>Trip Weather</Text>
+              <Text style={styles.brandSub}>Sky forecast along your drive</Text>
+            </View>
+          </View>
+
+          <Pressable style={styles.unitBtn} onPress={() => void handleToggleUnits()}>
+            <Text style={styles.unitBtnText}>{units === 'imperial' ? '°F / mi' : '°C / km'}</Text>
+          </Pressable>
+        </View>
+
+        {/* Planner Card */}
+        <View style={styles.card}>
+          <View style={styles.inputRow}>
+            <View style={styles.inputCol}>
+              <Text style={styles.fieldLabel}>From</Text>
+              <View style={styles.inputWrap}>
+                <TextInput
+                  style={styles.input}
+                  value={from}
+                  onChangeText={(text) => {
+                    hasUserEditedFromRef.current = true;
+                    setFrom(text);
+                    setActiveAutocomplete('from');
+                  }}
+                  onFocus={() => setActiveAutocomplete('from')}
+                  placeholder={locatingField === 'from' ? 'Locating you...' : 'Starting city'}
+                  placeholderTextColor="#94A3B8"
+                />
+                {activeAutocomplete === 'from' && from.length > 0 ? (
+                  <Pressable
+                    style={styles.iconAction}
+                    onPress={() => {
+                      setFrom('');
+                      setSuggestions([]);
+                    }}
+                  >
+                    <X size={15} color="#94A3B8" />
+                  </Pressable>
+                ) : null}
+                <Pressable
+                  style={styles.iconAction}
+                  onPress={() => void fillCurrentLocation('from')}
+                  disabled={locatingField === 'from'}
+                >
+                  <LocateFixed size={16} color="#485D73" />
+                </Pressable>
+              </View>
+            </View>
+
+            <Pressable
+              style={styles.swapBtn}
+              onPress={() => {
+                setFrom(to);
+                setTo(from);
+                setActiveAutocomplete(null);
+                void Haptics.selectionAsync();
+              }}
+            >
+              <ArrowUpDown size={16} color="#485D73" />
+            </Pressable>
+          </View>
+
+          {activeAutocomplete === 'from' && (isSearchingLocations || suggestions.length > 0) ? (
+            <View style={styles.suggestionsBox}>
+              {isSearchingLocations && suggestions.length === 0 ? (
+                <View style={styles.suggestionRow}>
+                  <Text style={styles.suggestionSub}>Searching places...</Text>
+                </View>
+              ) : null}
+              {suggestions.map((place) => {
+                const label = labelPlace(place);
+                return (
+                  <Pressable
+                    key={place.id}
+                    style={styles.suggestionRow}
+                    onPress={() => {
+                      setFrom(label);
+                      setActiveAutocomplete(null);
+                      setSuggestions([]);
+                    }}
+                  >
+                    <Text style={styles.suggestionName}>{place.name}</Text>
+                    <Text style={styles.suggestionSub}>
+                      {[place.admin1, place.country].filter(Boolean).join(', ')}
+                    </Text>
+                  </Pressable>
+                );
+              })}
+            </View>
+          ) : null}
+
+          <View style={styles.inputCol}>
+            <Text style={styles.fieldLabel}>To</Text>
+            <View style={styles.inputWrap}>
+              <TextInput
+                style={styles.input}
+                value={to}
+                onChangeText={(text) => {
+                  setTo(text);
+                  setActiveAutocomplete('to');
+                }}
+                onFocus={() => setActiveAutocomplete('to')}
+                placeholder="Destination"
+                placeholderTextColor="#94A3B8"
+              />
+              {activeAutocomplete === 'to' && to.length > 0 ? (
+                <Pressable
+                  style={styles.iconAction}
+                  onPress={() => {
+                    setTo('');
+                    setSuggestions([]);
+                  }}
+                >
+                  <X size={15} color="#94A3B8" />
+                </Pressable>
+              ) : null}
+              <Pressable
+                style={styles.iconAction}
+                onPress={() => void fillCurrentLocation('to')}
+                disabled={locatingField === 'to'}
+              >
+                <LocateFixed size={16} color="#485D73" />
+              </Pressable>
+            </View>
+          </View>
+
+          {activeAutocomplete === 'to' && (isSearchingLocations || suggestions.length > 0) ? (
+            <View style={styles.suggestionsBox}>
+              {isSearchingLocations && suggestions.length === 0 ? (
+                <View style={styles.suggestionRow}>
+                  <Text style={styles.suggestionSub}>Searching places...</Text>
+                </View>
+              ) : null}
+              {suggestions.map((place) => {
+                const label = labelPlace(place);
+                return (
+                  <Pressable
+                    key={place.id}
+                    style={styles.suggestionRow}
+                    onPress={() => {
+                      setTo(label);
+                      setActiveAutocomplete(null);
+                      setSuggestions([]);
+                    }}
+                  >
+                    <Text style={styles.suggestionName}>{place.name}</Text>
+                    <Text style={styles.suggestionSub}>
+                      {[place.admin1, place.country].filter(Boolean).join(', ')}
+                    </Text>
+                  </Pressable>
+                );
+              })}
+            </View>
+          ) : null}
+
+          {/* Departure Time + Quick Presets */}
+          <View style={styles.departRow}>
+            <Pressable style={styles.departPill} onPress={() => setShowDatePicker(true)}>
+              <Clock size={15} color="#1D7FE2" />
+              <Text style={styles.departText}>Leave {formatDayTime(departAt)}</Text>
+            </Pressable>
+            <View style={styles.quickRow}>
+              <Pressable style={styles.quickChip} onPress={() => applyQuickDepart('now')}>
+                <Text style={styles.quickChipText}>Now</Text>
+              </Pressable>
+              <Pressable style={styles.quickChip} onPress={() => applyQuickDepart('+2h')}>
+                <Text style={styles.quickChipText}>+2h</Text>
+              </Pressable>
+              <Pressable style={styles.quickChip} onPress={() => applyQuickDepart('tomorrow8am')}>
+                <Text style={styles.quickChipText}>Tmrw 8a</Text>
+              </Pressable>
+            </View>
+          </View>
+
+          {showDatePicker ? (
+            <DateTimePicker
+              value={departAt}
+              mode="datetime"
+              display={Platform.OS === 'ios' ? 'spinner' : 'default'}
+              onChange={(_, selectedDate) => {
+                setShowDatePicker(Platform.OS === 'ios');
+                if (selectedDate) setDepartAt(selectedDate);
+              }}
+            />
+          ) : null}
+
+          <Pressable
+            style={[styles.primaryBtn, routeQuery.isFetching && styles.primaryBtnDisabled]}
+            onPress={() => planTrip(from, to, departAt, waypoints)}
+            disabled={routeQuery.isFetching}
+          >
+            {routeQuery.isFetching ? (
+              <ActivityIndicator color="#FFFFFF" size="small" />
+            ) : (
+              <Text style={styles.primaryBtnText}>Check trip weather</Text>
+            )}
+          </Pressable>
+        </View>
+
+        {/* Saved trips strip */}
+        {savedTrips.length > 0 ? (
+          <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.savedStrip}>
+            {savedTrips.map((trip) => (
+              <Pressable
+                key={trip.id}
+                style={styles.savedChip}
+                onPress={() => planTrip(trip.from, trip.to, new Date())}
+              >
+                <BookmarkCheck size={13} color="#1D7FE2" />
+                <Text style={styles.savedChipText}>{trip.name}</Text>
+              </Pressable>
+            ))}
+          </ScrollView>
+        ) : null}
+
+        {bannerText ? (
+          <View style={styles.noticeBanner}>
+            <Text style={styles.noticeText}>{bannerText}</Text>
+          </View>
+        ) : null}
+
+        {routeQuery.error instanceof Error ? (
+          <View style={styles.errorBanner}>
+            <Text style={styles.errorText}>{routeQuery.error.message}</Text>
+          </View>
+        ) : null}
+
+        {/* Empty state when no trip planned or cached yet */}
+        {!activeRoute && !routeQuery.isFetching ? (
+          <View style={styles.emptyCard}>
+            <Text style={styles.emptyTitle}>Pick a drive or share from Google Maps</Text>
+            <Text style={styles.emptyBody}>
+              Tap Share in Google Maps → Trip Weather to import any route, or try one below:
+            </Text>
+            <View style={styles.sampleWrap}>
+              {SAMPLE_DRIVES.map((sample) => (
+                <Pressable
+                  key={sample.label}
+                  style={styles.samplePill}
+                  onPress={() => planTrip(sample.from, sample.to, new Date())}
+                >
+                  <Text style={styles.sampleText}>{sample.label}</Text>
+                </Pressable>
+              ))}
+            </View>
+          </View>
+        ) : null}
+
+        {/* Active Trip Dashboard */}
+        {activeRoute && selectedPoint ? (
+          <View style={styles.workspace}>
+            {/* Route Header & Save Button */}
+            <View style={styles.routeHeader}>
+              <View style={styles.routeHeaderText}>
+                <Text style={styles.routeTitle}>
+                  {activeRoute.fromLabel.split(',')[0]} → {activeRoute.toLabel.split(',')[0]}
+                </Text>
+                <Text style={styles.routeMeta}>
+                  {formatDistance(activeRoute.totalMiles, units)} · {formatDuration(activeRoute.totalMinutes)} ·{' '}
+                  {formatDayTime(activeRoute.departAt)}
+                  {!routeQuery.data && offlineBase ? ' (cached offline)' : ''}
+                </Text>
+              </View>
+              <Pressable style={styles.saveBtn} onPress={() => void handleToggleSaveTrip()}>
+                {isSaved ? <BookmarkCheck size={18} color="#1D7FE2" /> : <Bookmark size={18} color="#485D73" />}
+              </Pressable>
+            </View>
+
+            {/* Google Maps Handoff + Co-Pilot Action Bar */}
+            <View style={styles.actionRow}>
+              <Pressable style={styles.copilotCta} onPress={() => void handleOpenGoogleMaps(true)}>
+                <Navigation size={16} color="#FFFFFF" />
+                <Text style={styles.copilotCtaText}>Maps + Co-Pilot</Text>
+              </Pressable>
+
+              {isOverlaySupported() ? (
+                <Pressable
+                  style={[styles.secondaryBtn, overlayOn && styles.secondaryBtnActive]}
+                  onPress={() => void handleToggleOverlayQuick()}
+                >
+                  <Layers size={15} color={overlayOn ? '#1D7FE2' : '#0F1E2E'} />
+                  <Text style={[styles.secondaryBtnText, overlayOn && styles.secondaryBtnTextActive]}>
+                    Pill
+                  </Text>
+                </Pressable>
+              ) : null}
+
+              <Pressable style={styles.secondaryBtn} onPress={() => void handleOpenGoogleMaps(false)}>
+                <ExternalLink size={15} color="#0F1E2E" />
+                <Text style={styles.secondaryBtnText}>Maps</Text>
+              </Pressable>
+
+              <Pressable style={styles.secondaryBtn} onPress={() => void handleOpenCopilotHudOnly()}>
+                <Radio size={15} color="#1D7FE2" />
+                <Text style={styles.secondaryBtnText}>HUD</Text>
+              </Pressable>
+            </View>
+
+            {/* Plain-English Callouts */}
+            <View style={styles.calloutsList}>
+              {activeRoute.callouts.map((c) => (
+                <Pressable
+                  key={c.id}
+                  style={[
+                    styles.calloutCard,
+                    c.severity === 'good' && styles.calloutGood,
+                    c.severity === 'info' && styles.calloutInfo,
+                    c.severity === 'caution' && styles.calloutCaution,
+                    c.severity === 'alert' && styles.calloutAlert,
+                  ]}
+                  onPress={() => {
+                    if (typeof c.pointIndex === 'number') setSelectedIndex(c.pointIndex);
+                    else if (typeof c.recommendedOffsetHours === 'number') {
+                      setPreviewOffsetHours(c.recommendedOffsetHours);
+                    }
+                    void Haptics.selectionAsync();
+                  }}
+                >
+                  <View style={styles.calloutTitleRow}>
+                    {c.kind === 'timing' ? <Sparkles size={14} color="#166534" /> : null}
+                    {c.kind === 'rain' ? <CloudRain size={14} color="#0369A1" /> : null}
+                    {c.kind === 'glare' ? <Sun size={14} color="#B45309" /> : null}
+                    {c.kind === 'wind' ? <Wind size={14} color="#1D4ED8" /> : null}
+                    <Text style={styles.calloutTitle}>{c.title}</Text>
+                  </View>
+                  <Text style={styles.calloutDetail}>{c.detail}</Text>
+                </Pressable>
+              ))}
+            </View>
+
+            {/* The Living Sky Ribbon */}
+            <LivingSkyRibbon
+              points={activeRoute.points}
+              selectedIndex={selectedIndex}
+              onSelectIndex={setSelectedIndex}
+              units={units}
+            />
+
+            {/* Best Time to Leave Strip */}
+            {activeRoute.departureOptions.length > 1 ? (
+              <View style={styles.card}>
+                <Text style={styles.sectionTitle}>Compare departure times</Text>
+                <ScrollView
+                  horizontal
+                  showsHorizontalScrollIndicator={false}
+                  contentContainerStyle={styles.timingRow}
+                >
+                  {activeRoute.departureOptions.map((opt) => {
+                    const isSelected = opt.offsetHours === previewOffsetHours;
+                    return (
+                      <Pressable
+                        key={opt.offsetHours}
+                        style={[styles.timingPill, isSelected && styles.timingPillSelected]}
+                        onPress={() => {
+                          setPreviewOffsetHours(opt.offsetHours);
+                          void Haptics.selectionAsync();
+                        }}
+                      >
+                        <View style={styles.timingTop}>
+                          <Text style={styles.timingOffset}>{formatOffsetLabel(opt.offsetHours)}</Text>
+                          {opt.isRecommended ? (
+                            <View style={styles.bestBadge}>
+                              <Text style={styles.bestBadgeText}>Best</Text>
+                            </View>
+                          ) : null}
+                        </View>
+                        <View style={styles.timingMid}>
+                          <WeatherGlyph kind={opt.dominantKind} isDay size={22} />
+                          <Text style={styles.timingTime}>{formatTime(opt.departAt)}</Text>
+                        </View>
+                        <Text style={styles.timingMeta}>
+                          {opt.peakPrecip}% rain · {formatTemp(opt.minTemp, units, false)}–
+                          {formatTemp(opt.maxTemp, units, false)}
+                        </Text>
+                      </Pressable>
+                    );
+                  })}
+                </ScrollView>
+              </View>
+            ) : null}
+
+            {/* Selected Stop Spotlight + Windshield Compass */}
+            <View style={styles.card}>
+              <View style={styles.spotlightTop}>
+                <WeatherGlyph kind={selectedPoint.weatherKind} isDay={selectedPoint.isDay} size={52} />
+                <View style={styles.spotlightMeta}>
+                  <Text style={styles.spotlightStop}>
+                    {selectedPoint.label} · {formatDayTime(selectedPoint.eta)}
+                  </Text>
+                  <View style={styles.spotlightTempRow}>
+                    <Text style={styles.spotlightTemp}>{formatTemp(selectedPoint.temperature, units)}</Text>
+                    <Text style={styles.spotlightCond}>
+                      {selectedPoint.weatherLabel} · Feels {formatTemp(selectedPoint.apparentTemperature, units)}
+                    </Text>
+                  </View>
+                </View>
+              </View>
+
+              <View style={styles.statGrid}>
+                <View style={styles.statTile}>
+                  <CloudRain size={14} color="#0284C7" />
+                  <Text style={styles.statLabel}>Rain</Text>
+                  <Text style={styles.statVal}>{selectedPoint.precipitationProbability}%</Text>
+                </View>
+                <View style={styles.statTile}>
+                  <Mountain size={14} color="#475569" />
+                  <Text style={styles.statLabel}>Elev</Text>
+                  <Text style={styles.statVal}>{formatElevation(selectedPoint.elevationFeet, units)}</Text>
+                </View>
+                <View style={styles.statTile}>
+                  <Eye size={14} color="#475569" />
+                  <Text style={styles.statLabel}>Vis</Text>
+                  <Text style={styles.statVal}>{formatVisibility(selectedPoint.visibilityMeters, units)}</Text>
+                </View>
+                <View style={styles.statTile}>
+                  <Compass size={14} color="#475569" />
+                  <Text style={styles.statLabel}>Clouds</Text>
+                  <Text style={styles.statVal}>{selectedPoint.cloudCover}%</Text>
+                </View>
+              </View>
+
+              <WindshieldCompass point={selectedPoint} units={units} />
+            </View>
+
+            {/* Interactive Weather Route Map */}
+            <RouteMap
+              route={activeRoute}
+              selectedIndex={selectedIndex}
+              onSelectIndex={setSelectedIndex}
+              layer={mapLayer}
+              onChangeLayer={setMapLayer}
+              units={units}
+            />
+
+            {/* Native SVG Forecast Curves */}
+            <WeatherSparkChart points={activeRoute.points} selectedIndex={selectedIndex} units={units} />
+          </View>
+        ) : null}
+      </ScrollView>
+    </SafeAreaView>
+  );
+}
+
+const styles = StyleSheet.create({
+  safe: {
+    flex: 1,
+    backgroundColor: '#F4F7FB',
+  },
+  scroll: {
+    padding: 16,
+    paddingBottom: 42,
+    gap: 14,
+  },
+  topbar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+  },
+  brandRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+  },
+  brandBadge: {
+    width: 40,
+    height: 40,
+    borderRadius: 12,
+    backgroundColor: '#8FD0FF',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  brandTitle: {
+    fontSize: 18,
+    fontWeight: '800',
+    color: '#0F1E2E',
+  },
+  brandSub: {
+    fontSize: 12,
+    color: '#52677D',
+  },
+  unitBtn: {
+    backgroundColor: '#FFFFFF',
+    borderWidth: 1,
+    borderColor: '#DFE7F1',
+    paddingHorizontal: 12,
+    paddingVertical: 7,
+    borderRadius: 10,
+  },
+  unitBtnText: {
+    fontSize: 12,
+    fontWeight: '800',
+    color: '#0F1E2E',
+  },
+  card: {
+    backgroundColor: '#FFFFFF',
+    borderRadius: 20,
+    padding: 16,
+    borderWidth: 1,
+    borderColor: '#DFE7F1',
+    gap: 12,
+  },
+  inputRow: {
+    flexDirection: 'row',
+    alignItems: 'flex-end',
+    gap: 8,
+  },
+  inputCol: {
+    flex: 1,
+    gap: 5,
+  },
+  fieldLabel: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: '#485D73',
+  },
+  inputWrap: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: '#F8FAFD',
+    borderWidth: 1,
+    borderColor: '#CBD5E1',
+    borderRadius: 12,
+    paddingLeft: 12,
+    paddingRight: 6,
+  },
+  input: {
+    flex: 1,
+    height: 42,
+    fontSize: 15,
+    fontWeight: '600',
+    color: '#0F1E2E',
+  },
+  iconAction: {
+    padding: 6,
+  },
+  swapBtn: {
+    width: 40,
+    height: 42,
+    borderRadius: 12,
+    backgroundColor: '#F8FAFD',
+    borderWidth: 1,
+    borderColor: '#DFE7F1',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  suggestionsBox: {
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: '#CBD5E1',
+    backgroundColor: '#FFFFFF',
+    overflow: 'hidden',
+  },
+  suggestionRow: {
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    borderBottomWidth: 1,
+    borderBottomColor: '#F1F5F9',
+  },
+  suggestionName: {
+    fontSize: 14,
+    fontWeight: '700',
+    color: '#0F1E2E',
+  },
+  suggestionSub: {
+    fontSize: 12,
+    color: '#64748B',
+  },
+  departRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    flexWrap: 'wrap',
+    gap: 8,
+  },
+  departPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    paddingHorizontal: 11,
+    paddingVertical: 8,
+    borderRadius: 10,
+    backgroundColor: '#EFF6FF',
+  },
+  departText: {
+    fontSize: 13,
+    fontWeight: '700',
+    color: '#1D4ED8',
+  },
+  quickRow: {
+    flexDirection: 'row',
+    gap: 6,
+  },
+  quickChip: {
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    borderRadius: 999,
+    borderWidth: 1,
+    borderColor: '#DFE7F1',
+    backgroundColor: '#F8FAFD',
+  },
+  quickChipText: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: '#485D73',
+  },
+  primaryBtn: {
+    backgroundColor: '#1D7FE2',
+    height: 46,
+    borderRadius: 13,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  primaryBtnDisabled: {
+    opacity: 0.7,
+  },
+  primaryBtnText: {
+    color: '#FFFFFF',
+    fontSize: 15,
+    fontWeight: '800',
+  },
+  savedStrip: {
+    gap: 8,
+  },
+  savedChip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    backgroundColor: '#FFFFFF',
+    borderWidth: 1,
+    borderColor: '#DFE7F1',
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    borderRadius: 999,
+  },
+  savedChipText: {
+    fontSize: 13,
+    fontWeight: '700',
+    color: '#0F1E2E',
+  },
+  noticeBanner: {
+    backgroundColor: '#ECFDF5',
+    borderWidth: 1,
+    borderColor: '#A7F3D0',
+    borderRadius: 14,
+    padding: 12,
+  },
+  noticeText: {
+    color: '#065F46',
+    fontWeight: '700',
+    fontSize: 13,
+  },
+  errorBanner: {
+    backgroundColor: '#FEF2F2',
+    borderWidth: 1,
+    borderColor: '#FECACA',
+    borderRadius: 14,
+    padding: 12,
+  },
+  errorText: {
+    color: '#991B1B',
+    fontWeight: '600',
+    fontSize: 13,
+  },
+  emptyCard: {
+    backgroundColor: '#FFFFFF',
+    borderRadius: 20,
+    padding: 24,
+    borderWidth: 1,
+    borderColor: '#DFE7F1',
+    alignItems: 'center',
+    gap: 10,
+  },
+  emptyTitle: {
+    fontSize: 17,
+    fontWeight: '800',
+    color: '#0F1E2E',
+    textAlign: 'center',
+  },
+  emptyBody: {
+    fontSize: 13,
+    color: '#52677D',
+    textAlign: 'center',
+    lineHeight: 19,
+  },
+  sampleWrap: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    justifyContent: 'center',
+    gap: 8,
+    marginTop: 6,
+  },
+  samplePill: {
+    paddingHorizontal: 14,
+    paddingVertical: 9,
+    borderRadius: 999,
+    backgroundColor: '#EFF6FF',
+    borderWidth: 1,
+    borderColor: '#BFDBFE',
+  },
+  sampleText: {
+    fontSize: 13,
+    fontWeight: '700',
+    color: '#1D4ED8',
+  },
+  workspace: {
+    gap: 14,
+  },
+  routeHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 10,
+  },
+  routeHeaderText: {
+    flex: 1,
+  },
+  routeTitle: {
+    fontSize: 19,
+    fontWeight: '800',
+    color: '#0F1E2E',
+  },
+  routeMeta: {
+    fontSize: 13,
+    color: '#52677D',
+    marginTop: 2,
+  },
+  saveBtn: {
+    width: 40,
+    height: 40,
+    borderRadius: 12,
+    backgroundColor: '#FFFFFF',
+    borderWidth: 1,
+    borderColor: '#DFE7F1',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  actionRow: {
+    flexDirection: 'row',
+    gap: 8,
+  },
+  copilotCta: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 7,
+    height: 44,
+    borderRadius: 13,
+    backgroundColor: '#0F1E2E',
+  },
+  copilotCtaText: {
+    color: '#FFFFFF',
+    fontWeight: '800',
+    fontSize: 13,
+  },
+  secondaryBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    paddingHorizontal: 11,
+    height: 44,
+    borderRadius: 13,
+    backgroundColor: '#FFFFFF',
+    borderWidth: 1,
+    borderColor: '#CBD5E1',
+  },
+  secondaryBtnActive: {
+    backgroundColor: '#EFF6FF',
+    borderColor: '#1D7FE2',
+  },
+  secondaryBtnText: {
+    fontSize: 13,
+    fontWeight: '700',
+    color: '#0F1E2E',
+  },
+  secondaryBtnTextActive: {
+    color: '#1D7FE2',
+  },
+  calloutsList: {
+    gap: 8,
+  },
+  calloutCard: {
+    padding: 13,
+    borderRadius: 15,
+    borderWidth: 1,
+    backgroundColor: '#FFFFFF',
+    borderColor: '#DFE7F1',
+  },
+  calloutGood: {
+    backgroundColor: '#F0FDF4',
+    borderColor: '#BBF7D0',
+  },
+  calloutInfo: {
+    backgroundColor: '#EFF6FF',
+    borderColor: '#BFDBFE',
+  },
+  calloutCaution: {
+    backgroundColor: '#FFFBEB',
+    borderColor: '#FDE68A',
+  },
+  calloutAlert: {
+    backgroundColor: '#FEF2F2',
+    borderColor: '#FECACA',
+  },
+  calloutTitleRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    marginBottom: 3,
+  },
+  calloutTitle: {
+    fontSize: 14,
+    fontWeight: '800',
+    color: '#0F1E2E',
+  },
+  calloutDetail: {
+    fontSize: 12,
+    color: '#475569',
+    lineHeight: 17,
+  },
+  sectionTitle: {
+    fontSize: 15,
+    fontWeight: '800',
+    color: '#0F1E2E',
+  },
+  timingRow: {
+    gap: 8,
+  },
+  timingPill: {
+    width: 126,
+    padding: 10,
+    borderRadius: 14,
+    backgroundColor: '#F8FAFD',
+    borderWidth: 1,
+    borderColor: '#DFE7F1',
+    gap: 5,
+  },
+  timingPillSelected: {
+    backgroundColor: '#E8F3FF',
+    borderColor: '#1D7FE2',
+  },
+  timingTop: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+  },
+  timingOffset: {
+    fontSize: 11,
+    fontWeight: '700',
+    color: '#52677D',
+  },
+  bestBadge: {
+    backgroundColor: '#DCFCE7',
+    paddingHorizontal: 6,
+    paddingVertical: 1,
+    borderRadius: 999,
+  },
+  bestBadgeText: {
+    fontSize: 10,
+    fontWeight: '800',
+    color: '#166534',
+  },
+  timingMid: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
+  timingTime: {
+    fontSize: 14,
+    fontWeight: '800',
+    color: '#0F1E2E',
+  },
+  timingMeta: {
+    fontSize: 11,
+    color: '#52677D',
+  },
+  spotlightTop: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+  },
+  spotlightMeta: {
+    flex: 1,
+  },
+  spotlightStop: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: '#1D7FE2',
+  },
+  spotlightTempRow: {
+    flexDirection: 'row',
+    alignItems: 'baseline',
+    flexWrap: 'wrap',
+    gap: 8,
+  },
+  spotlightTemp: {
+    fontSize: 28,
+    fontWeight: '800',
+    color: '#0F1E2E',
+  },
+  spotlightCond: {
+    fontSize: 13,
+    fontWeight: '600',
+    color: '#485D73',
+  },
+  statGrid: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 8,
+  },
+  statTile: {
+    width: '48%',
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    padding: 10,
+    borderRadius: 12,
+    backgroundColor: '#F8FAFD',
+    borderWidth: 1,
+    borderColor: '#DFE7F1',
+  },
+  statLabel: {
+    fontSize: 12,
+    color: '#64748B',
+    fontWeight: '600',
+  },
+  statVal: {
+    marginLeft: 'auto',
+    fontSize: 13,
+    fontWeight: '800',
+    color: '#0F1E2E',
+  },
+});

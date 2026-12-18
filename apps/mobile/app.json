@@ -1,0 +1,77 @@
+{
+  "expo": {
+    "name": "Trip Weather",
+    "slug": "trip-weather",
+    "version": "0.2.0",
+    "scheme": "tripweather",
+    "orientation": "portrait",
+    "userInterfaceStyle": "light",
+    "backgroundColor": "#F4F7FB",
+    "ios": {
+      "supportsTablet": true,
+      "bundleIdentifier": "com.tripweather.app",
+      "infoPlist": {
+        "NSLocationWhenInUseUsageDescription": "Trip Weather uses your location to fill in your starting point and track progress along your route.",
+        "NSLocationAlwaysAndWhenInUseUsageDescription": "Trip Weather tracks your route progress in the background so Co-Pilot can alert you to rain, snow, or glare ahead while you navigate in Google Maps.",
+        "UIBackgroundModes": ["location", "audio"]
+      }
+    },
+    "android": {
+      "package": "com.tripweather.app",
+      "permissions": [
+        "ACCESS_COARSE_LOCATION",
+        "ACCESS_FINE_LOCATION",
+        "ACCESS_BACKGROUND_LOCATION",
+        "FOREGROUND_SERVICE",
+        "FOREGROUND_SERVICE_LOCATION",
+        "POST_NOTIFICATIONS"
+      ],
+      "intentFilters": [
+        {
+          "action": "VIEW",
+          "autoVerify": true,
+          "data": [
+            {
+              "scheme": "https",
+              "pathPrefix": "/trip-weather"
+            }
+          ],
+          "category": ["BROWSABLE", "DEFAULT"]
+        }
+      ]
+    },
+    "plugins": [
+      "expo-router",
+      [
+        "expo-location",
+        {
+          "locationAlwaysAndWhenInUsePermission": "Allow Trip Weather Co-Pilot to monitor upcoming road weather while you navigate in Google Maps.",
+          "locationWhenInUsePermission": "Allow Trip Weather to use your current location as your route starting point.",
+          "isIosBackgroundLocationEnabled": true,
+          "isAndroidBackgroundLocationEnabled": true,
+          "isAndroidForegroundServiceEnabled": true
+        }
+      ],
+      [
+        "expo-notifications",
+        {
+          "color": "#1D7FE2"
+        }
+      ],
+      [
+        "expo-share-intent",
+        {
+          "iosActivationRules": {
+            "NSExtensionActivationSupportsWebURLWithMaxCount": 1,
+            "NSExtensionActivationSupportsText": true
+          },
+          "androidIntentFilters": ["text/*"]
+        }
+      ],
+      "./plugins/withWeatherOverlay"
+    ],
+    "experiments": {
+      "typedRoutes": true
+    }
+  }
+}
