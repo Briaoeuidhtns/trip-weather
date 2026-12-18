@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import Svg, { Circle, Defs, Line, LinearGradient, Path, Stop } from 'react-native-svg';
 import { formatTime, toCelsius, type UnitSystem, type WeatherPoint } from '@trip-weather/core';
+import { createThemedStyles } from '../theme';
 
 type MetricTab = 'temp' | 'precip' | 'glare' | 'wind';
 
@@ -19,6 +20,7 @@ const TABS: Array<{ id: MetricTab; label: string; color: string }> = [
 ];
 
 export function WeatherSparkChart({ points, selectedIndex, units }: WeatherSparkChartProps) {
+  const { styles, colors, isDark } = useStyles();
   const [tab, setTab] = useState<MetricTab>('temp');
   const [width, setWidth] = useState(300);
   const height = 148;
@@ -28,6 +30,7 @@ export function WeatherSparkChart({ points, selectedIndex, units }: WeatherSpark
   if (points.length < 2) return null;
 
   const activeMeta = TABS.find((t) => t.id === tab) ?? TABS[0];
+  const activeColor = isDark && tab === 'precip' ? '#38BDF8' : activeMeta.color;
   const values = points.map((p) => {
     if (tab === 'temp') return units === 'metric' ? toCelsius(p.temperature) : p.temperature;
     if (tab === 'precip') return p.precipitationProbability;
@@ -66,7 +69,7 @@ export function WeatherSparkChart({ points, selectedIndex, units }: WeatherSpark
     <View style={styles.card}>
       <View style={styles.header}>
         <Text style={styles.title}>Forecast curve</Text>
-        <Text style={[styles.valueBadge, { color: activeMeta.color }]}>
+        <Text style={[styles.valueBadge, { color: activeColor }]}>
           {Math.round(activeCoord.val)}
           {unitSuffix}
         </Text>
@@ -88,18 +91,18 @@ export function WeatherSparkChart({ points, selectedIndex, units }: WeatherSpark
         <Svg width={width} height={height}>
           <Defs>
             <LinearGradient id="sparkFill" x1="0" y1="0" x2="0" y2="1">
-              <Stop offset="0%" stopColor={activeMeta.color} stopOpacity="0.32" />
-              <Stop offset="100%" stopColor={activeMeta.color} stopOpacity="0.02" />
+              <Stop offset="0%" stopColor={activeColor} stopOpacity="0.32" />
+              <Stop offset="100%" stopColor={activeColor} stopOpacity="0.02" />
             </LinearGradient>
           </Defs>
 
-          <Line x1={padX} y1={padY} x2={width - padX} y2={padY} stroke="#E2E8F0" strokeDasharray="3 3" />
+          <Line x1={padX} y1={padY} x2={width - padX} y2={padY} stroke={colors.grid} strokeDasharray="3 3" />
           <Line
             x1={padX}
             y1={height / 2}
             x2={width - padX}
             y2={height / 2}
-            stroke="#E2E8F0"
+            stroke={colors.grid}
             strokeDasharray="3 3"
           />
           <Line
@@ -107,18 +110,18 @@ export function WeatherSparkChart({ points, selectedIndex, units }: WeatherSpark
             y1={height - padY}
             x2={width - padX}
             y2={height - padY}
-            stroke="#E2E8F0"
+            stroke={colors.grid}
           />
 
           <Path d={areaPath} fill="url(#sparkFill)" />
-          <Path d={linePath} fill="none" stroke={activeMeta.color} strokeWidth={3} strokeLinejoin="round" />
+          <Path d={linePath} fill="none" stroke={activeColor} strokeWidth={3} strokeLinejoin="round" />
 
           <Line
             x1={activeCoord.x}
             y1={padY}
             x2={activeCoord.x}
             y2={height - padY}
-            stroke="#0F1E2E"
+            stroke={colors.text}
             strokeWidth={1.5}
             strokeDasharray="3 3"
           />
@@ -126,8 +129,8 @@ export function WeatherSparkChart({ points, selectedIndex, units }: WeatherSpark
             cx={activeCoord.x}
             cy={activeCoord.y}
             r={5.5}
-            fill={activeMeta.color}
-            stroke="#FFFFFF"
+            fill={activeColor}
+            stroke={colors.surface}
             strokeWidth={2.5}
           />
         </Svg>
@@ -145,13 +148,13 @@ export function WeatherSparkChart({ points, selectedIndex, units }: WeatherSpark
   );
 }
 
-const styles = StyleSheet.create({
+const useStyles = createThemedStyles((colors) => StyleSheet.create({
   card: {
-    backgroundColor: '#FFFFFF',
+    backgroundColor: colors.surface,
     borderRadius: 20,
     padding: 16,
     borderWidth: 1,
-    borderColor: '#DFE7F1',
+    borderColor: colors.border,
   },
   header: {
     flexDirection: 'row',
@@ -162,7 +165,7 @@ const styles = StyleSheet.create({
   title: {
     fontSize: 16,
     fontWeight: '800',
-    color: '#0F1E2E',
+    color: colors.text,
   },
   valueBadge: {
     fontSize: 16,
@@ -170,7 +173,7 @@ const styles = StyleSheet.create({
   },
   tabs: {
     flexDirection: 'row',
-    backgroundColor: '#F1F5F9',
+    backgroundColor: colors.track,
     borderRadius: 10,
     padding: 3,
     gap: 2,
@@ -183,15 +186,15 @@ const styles = StyleSheet.create({
     alignItems: 'center',
   },
   tabBtnActive: {
-    backgroundColor: '#FFFFFF',
+    backgroundColor: colors.surface,
   },
   tabText: {
     fontSize: 12,
     fontWeight: '700',
-    color: '#64748B',
+    color: colors.muted,
   },
   tabTextActive: {
-    color: '#0F1E2E',
+    color: colors.text,
   },
   axisRow: {
     flexDirection: 'row',
@@ -200,7 +203,7 @@ const styles = StyleSheet.create({
   },
   axisLabel: {
     fontSize: 11,
-    color: '#64748B',
+    color: colors.muted,
     fontWeight: '600',
   },
-});
+}));

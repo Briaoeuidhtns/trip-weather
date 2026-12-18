@@ -720,7 +720,7 @@ export default function App() {
       </main>
 
       <footer className="site-footer">
-        <span>Forecasts via Open-Meteo · Driving routes via OSRM · Map tiles via CARTO &amp; OpenStreetMap</span>
+        <span>Forecasts via Open-Meteo · Driving routes via OSRM · Map tiles via OpenStreetMap</span>
       </footer>
     </div>
   );

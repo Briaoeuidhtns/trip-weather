@@ -5,8 +5,7 @@
     "version": "0.2.0",
     "scheme": "tripweather",
     "orientation": "portrait",
-    "userInterfaceStyle": "light",
-    "backgroundColor": "#F4F7FB",
+    "userInterfaceStyle": "automatic",
     "ios": {
       "supportsTablet": true,
       "bundleIdentifier": "com.tripweather.app",
@@ -42,6 +41,13 @@
     },
     "plugins": [
       "expo-router",
+      [
+        "expo-splash-screen",
+        {
+          "backgroundColor": "#F4F7FB",
+          "dark": { "backgroundColor": "#0D1520" }
+        }
+      ],
       [
         "expo-location",
         {

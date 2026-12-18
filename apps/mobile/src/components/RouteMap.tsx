@@ -10,6 +10,7 @@ import {
   type RouteWeather,
   type UnitSystem,
 } from '@trip-weather/core';
+import { createThemedStyles } from '../theme';
 
 type RouteMapProps = {
   route: RouteWeather;
@@ -40,6 +41,7 @@ export function RouteMap({
   onChangeLayer,
   units,
 }: RouteMapProps) {
+  const { styles, colors, isDark } = useStyles();
   const [width, setWidth] = useState(320);
   const height = 220;
   const pad = 28;
@@ -136,7 +138,7 @@ export function RouteMap({
         onLayout={(e) => setWidth(e.nativeEvent.layout.width)}
       >
         <Svg width={width} height={height}>
-          <Rect x="0" y="0" width={width} height={height} rx={14} fill="#F1F6FC" />
+          <Rect x="0" y="0" width={width} height={height} rx={14} fill={isDark ? colors.inset : '#F1F6FC'} />
 
           {/* Subtle map graticule */}
           {[0.25, 0.5, 0.75].map((r) => (
@@ -146,7 +148,7 @@ export function RouteMap({
                 y1={height * r}
                 x2={width}
                 y2={height * r}
-                stroke="#E2ECF7"
+                stroke={isDark ? colors.grid : '#E2ECF7'}
                 strokeWidth={1}
               />
               <Line
@@ -154,14 +156,14 @@ export function RouteMap({
                 y1={0}
                 x2={width * r}
                 y2={height}
-                stroke="#E2ECF7"
+                stroke={isDark ? colors.grid : '#E2ECF7'}
                 strokeWidth={1}
               />
             </G>
           ))}
 
           {/* Compass N indicator */}
-          <SvgText x={width - 18} y={20} textAnchor="middle" fontSize="10" fontWeight="800" fill="#94A3B8">
+          <SvgText x={width - 18} y={20} textAnchor="middle" fontSize="10" fontWeight="800" fill={colors.muted}>
             N
           </SvgText>
 
@@ -169,8 +171,8 @@ export function RouteMap({
           <Polyline
             points={fullPts}
             fill="none"
-            stroke="#0F1E2E"
-            strokeOpacity={0.14}
+            stroke={colors.text}
+            strokeOpacity={isDark ? 0.32 : 0.14}
             strokeWidth={10}
             strokeLinecap="round"
             strokeLinejoin="round"
@@ -208,8 +210,8 @@ export function RouteMap({
                   cx={p.x}
                   cy={p.y}
                   r={isSelected ? 8.5 : isEndpoint ? 6.5 : 4}
-                  fill={isSelected ? '#0F1E2E' : color}
-                  stroke="#FFFFFF"
+                  fill={isSelected ? colors.text : color}
+                  stroke={colors.surface}
                   strokeWidth={isSelected ? 3 : 2}
                 />
               </G>
@@ -223,7 +225,7 @@ export function RouteMap({
             textAnchor="middle"
             fontSize="10"
             fontWeight="800"
-            fill="#0F1E2E"
+            fill={colors.text}
           >
             {route.fromLabel.split(',')[0]}
           </SvgText>
@@ -233,7 +235,7 @@ export function RouteMap({
             textAnchor="middle"
             fontSize="10"
             fontWeight="800"
-            fill="#0F1E2E"
+            fill={colors.text}
           >
             {route.toLabel.split(',')[0]}
           </SvgText>
@@ -243,13 +245,13 @@ export function RouteMap({
   );
 }
 
-const styles = StyleSheet.create({
+const useStyles = createThemedStyles((colors) => StyleSheet.create({
   card: {
-    backgroundColor: '#FFFFFF',
+    backgroundColor: colors.surface,
     borderRadius: 20,
     padding: 16,
     borderWidth: 1,
-    borderColor: '#DFE7F1',
+    borderColor: colors.border,
   },
   header: {
     flexDirection: 'row',
@@ -261,16 +263,16 @@ const styles = StyleSheet.create({
   title: {
     fontSize: 16,
     fontWeight: '800',
-    color: '#0F1E2E',
+    color: colors.text,
   },
   sub: {
     fontSize: 12,
-    color: '#64748B',
+    color: colors.muted,
     marginTop: 1,
   },
   toggleRow: {
     flexDirection: 'row',
-    backgroundColor: '#F1F5F9',
+    backgroundColor: colors.track,
     borderRadius: 10,
     padding: 3,
     gap: 2,
@@ -281,20 +283,20 @@ const styles = StyleSheet.create({
     borderRadius: 7,
   },
   toggleBtnActive: {
-    backgroundColor: '#FFFFFF',
+    backgroundColor: colors.surface,
   },
   toggleText: {
     fontSize: 11,
     fontWeight: '700',
-    color: '#64748B',
+    color: colors.muted,
   },
   toggleTextActive: {
-    color: '#0F1E2E',
+    color: colors.text,
   },
   mapWrap: {
     borderRadius: 14,
     overflow: 'hidden',
     borderWidth: 1,
-    borderColor: '#E2E8F0',
+    borderColor: colors.grid,
   },
-});
+}));

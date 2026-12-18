@@ -10,6 +10,7 @@ import {
   type WeatherPoint,
 } from '@trip-weather/core';
 import { WeatherGlyph } from './WeatherGlyph';
+import { createThemedStyles } from '../theme';
 
 type LivingSkyRibbonProps = {
   points: WeatherPoint[];
@@ -24,6 +25,7 @@ export function LivingSkyRibbon({
   onSelectIndex,
   units,
 }: LivingSkyRibbonProps) {
+  const { styles } = useStyles();
   const [ribbonWidth, setRibbonWidth] = useState(320);
   const lastIndexRef = useRef(selectedIndex);
   lastIndexRef.current = selectedIndex;
@@ -158,13 +160,13 @@ export function LivingSkyRibbon({
   );
 }
 
-const styles = StyleSheet.create({
+const useStyles = createThemedStyles((colors) => StyleSheet.create({
   card: {
-    backgroundColor: '#FFFFFF',
+    backgroundColor: colors.surface,
     borderRadius: 20,
     padding: 16,
     borderWidth: 1,
-    borderColor: '#DFE7F1',
+    borderColor: colors.border,
   },
   header: {
     marginBottom: 10,
@@ -173,13 +175,13 @@ const styles = StyleSheet.create({
     fontSize: 11,
     fontWeight: '800',
     letterSpacing: 0.8,
-    color: '#1D7FE2',
+    color: colors.accent,
     marginBottom: 2,
   },
   summary: {
     fontSize: 15,
     fontWeight: '700',
-    color: '#0F1E2E',
+    color: colors.text,
   },
   ribbonWrap: {
     height: 138,
@@ -256,18 +258,18 @@ const styles = StyleSheet.create({
   },
   tick: {
     fontSize: 11,
-    color: '#64748B',
+    color: colors.muted,
     fontWeight: '600',
   },
   tickStrong: {
     fontSize: 11,
-    color: '#0F1E2E',
+    color: colors.text,
     fontWeight: '700',
   },
   scrubHint: {
     marginTop: 4,
     fontSize: 11,
-    color: '#94A3B8',
+    color: colors.muted,
     textAlign: 'center',
   },
-});
+}));

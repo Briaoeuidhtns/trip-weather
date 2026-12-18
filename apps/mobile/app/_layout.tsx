@@ -4,24 +4,26 @@ import { Stack } from 'expo-router';
 import { ShareIntentProvider } from 'expo-share-intent';
 import { StatusBar } from 'expo-status-bar';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
+import { useTheme } from '../src/theme';
 // Register background GPS Co-Pilot task on app startup
 import '../src/services/copilotTask';
 
 const queryClient = new QueryClient();
 
 export default function RootLayout() {
+  const { colors, isDark } = useTheme();
   return (
     <SafeAreaProvider>
       <ShareIntentProvider>
         <QueryClientProvider client={queryClient}>
-          <StatusBar style="dark" />
+          <StatusBar style={isDark ? 'light' : 'dark'} />
           <Stack
             screenOptions={{
-              headerStyle: { backgroundColor: '#F4F7FB' },
+              headerStyle: { backgroundColor: colors.canvas },
               headerShadowVisible: false,
-              headerTintColor: '#0F1E2E',
+              headerTintColor: colors.text,
               headerTitleStyle: { fontWeight: '800' },
-              contentStyle: { backgroundColor: '#F4F7FB' },
+              contentStyle: { backgroundColor: colors.canvas },
             }}
           >
             <Stack.Screen name="index" options={{ headerShown: false }} />

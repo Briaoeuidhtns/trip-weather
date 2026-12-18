@@ -65,6 +65,7 @@ import { RouteMap } from '../src/components/RouteMap';
 import { WeatherGlyph } from '../src/components/WeatherGlyph';
 import { WeatherSparkChart } from '../src/components/WeatherSparkChart';
 import { WindshieldCompass } from '../src/components/WindshieldCompass';
+import { createThemedStyles } from '../src/theme';
 import { startCopilotSession } from '../src/services/copilotTask';
 import {
   buildOverlayPayload,
@@ -99,6 +100,7 @@ type SubmittedTrip = {
 };
 
 export default function HomeScreen() {
+  const { styles, colors, isDark } = useStyles();
   const router = useRouter();
   const { hasShareIntent, shareIntent, resetShareIntent } = useShareIntentContext();
 
@@ -556,6 +558,8 @@ export default function HomeScreen() {
               <View style={styles.inputWrap}>
                 <TextInput
                   style={styles.input}
+                  selectionColor={colors.accent}
+                  keyboardAppearance={isDark ? 'dark' : 'light'}
                   value={from}
                   onChangeText={(text) => {
                     hasUserEditedFromRef.current = true;
@@ -564,7 +568,7 @@ export default function HomeScreen() {
                   }}
                   onFocus={() => setActiveAutocomplete('from')}
                   placeholder={locatingField === 'from' ? 'Locating you...' : 'Starting city'}
-                  placeholderTextColor="#94A3B8"
+                  placeholderTextColor={colors.muted}
                 />
                 {activeAutocomplete === 'from' && from.length > 0 ? (
                   <Pressable
@@ -574,7 +578,7 @@ export default function HomeScreen() {
                       setSuggestions([]);
                     }}
                   >
-                    <X size={15} color="#94A3B8" />
+                    <X size={15} color={colors.muted} />
                   </Pressable>
                 ) : null}
                 <Pressable
@@ -582,7 +586,7 @@ export default function HomeScreen() {
                   onPress={() => void fillCurrentLocation('from')}
                   disabled={locatingField === 'from'}
                 >
-                  <LocateFixed size={16} color="#485D73" />
+                  <LocateFixed size={16} color={colors.secondary} />
                 </Pressable>
               </View>
             </View>
@@ -596,7 +600,7 @@ export default function HomeScreen() {
                 void Haptics.selectionAsync();
               }}
             >
-              <ArrowUpDown size={16} color="#485D73" />
+              <ArrowUpDown size={16} color={colors.secondary} />
             </Pressable>
           </View>
 
@@ -634,6 +638,8 @@ export default function HomeScreen() {
             <View style={styles.inputWrap}>
               <TextInput
                 style={styles.input}
+                selectionColor={colors.accent}
+                keyboardAppearance={isDark ? 'dark' : 'light'}
                 value={to}
                 onChangeText={(text) => {
                   setTo(text);
@@ -641,7 +647,7 @@ export default function HomeScreen() {
                 }}
                 onFocus={() => setActiveAutocomplete('to')}
                 placeholder="Destination"
-                placeholderTextColor="#94A3B8"
+                placeholderTextColor={colors.muted}
               />
               {activeAutocomplete === 'to' && to.length > 0 ? (
                 <Pressable
@@ -651,7 +657,7 @@ export default function HomeScreen() {
                     setSuggestions([]);
                   }}
                 >
-                  <X size={15} color="#94A3B8" />
+                  <X size={15} color={colors.muted} />
                 </Pressable>
               ) : null}
               <Pressable
@@ -659,7 +665,7 @@ export default function HomeScreen() {
                 onPress={() => void fillCurrentLocation('to')}
                 disabled={locatingField === 'to'}
               >
-                <LocateFixed size={16} color="#485D73" />
+                <LocateFixed size={16} color={colors.secondary} />
               </Pressable>
             </View>
           </View>
@@ -696,7 +702,7 @@ export default function HomeScreen() {
           {/* Departure Time + Quick Presets */}
           <View style={styles.departRow}>
             <Pressable style={styles.departPill} onPress={() => setShowDatePicker(true)}>
-              <Clock size={15} color="#1D7FE2" />
+              <Clock size={15} color={colors.accent} />
               <Text style={styles.departText}>Leave {formatDayTime(departAt)}</Text>
             </Pressable>
             <View style={styles.quickRow}>
@@ -717,6 +723,7 @@ export default function HomeScreen() {
               value={departAt}
               mode="datetime"
               display={Platform.OS === 'ios' ? 'spinner' : 'default'}
+              themeVariant={isDark ? 'dark' : 'light'}
               onChange={(_, selectedDate) => {
                 setShowDatePicker(Platform.OS === 'ios');
                 if (selectedDate) setDepartAt(selectedDate);
@@ -746,7 +753,7 @@ export default function HomeScreen() {
                 style={styles.savedChip}
                 onPress={() => planTrip(trip.from, trip.to, new Date())}
               >
-                <BookmarkCheck size={13} color="#1D7FE2" />
+                <BookmarkCheck size={13} color={colors.accent} />
                 <Text style={styles.savedChipText}>{trip.name}</Text>
               </Pressable>
             ))}
@@ -802,7 +809,7 @@ export default function HomeScreen() {
                 </Text>
               </View>
               <Pressable style={styles.saveBtn} onPress={() => void handleToggleSaveTrip()}>
-                {isSaved ? <BookmarkCheck size={18} color="#1D7FE2" /> : <Bookmark size={18} color="#485D73" />}
+                {isSaved ? <BookmarkCheck size={18} color={colors.accent} /> : <Bookmark size={18} color={colors.secondary} />}
               </Pressable>
             </View>
 
@@ -818,7 +825,7 @@ export default function HomeScreen() {
                   style={[styles.secondaryBtn, overlayOn && styles.secondaryBtnActive]}
                   onPress={() => void handleToggleOverlayQuick()}
                 >
-                  <Layers size={15} color={overlayOn ? '#1D7FE2' : '#0F1E2E'} />
+                  <Layers size={15} color={overlayOn ? colors.accent : colors.text} />
                   <Text style={[styles.secondaryBtnText, overlayOn && styles.secondaryBtnTextActive]}>
                     Pill
                   </Text>
@@ -826,12 +833,12 @@ export default function HomeScreen() {
               ) : null}
 
               <Pressable style={styles.secondaryBtn} onPress={() => void handleOpenGoogleMaps(false)}>
-                <ExternalLink size={15} color="#0F1E2E" />
+                <ExternalLink size={15} color={colors.text} />
                 <Text style={styles.secondaryBtnText}>Maps</Text>
               </Pressable>
 
               <Pressable style={styles.secondaryBtn} onPress={() => void handleOpenCopilotHudOnly()}>
-                <Radio size={15} color="#1D7FE2" />
+                <Radio size={15} color={colors.accent} />
                 <Text style={styles.secondaryBtnText}>HUD</Text>
               </Pressable>
             </View>
@@ -857,10 +864,10 @@ export default function HomeScreen() {
                   }}
                 >
                   <View style={styles.calloutTitleRow}>
-                    {c.kind === 'timing' ? <Sparkles size={14} color="#166534" /> : null}
-                    {c.kind === 'rain' ? <CloudRain size={14} color="#0369A1" /> : null}
-                    {c.kind === 'glare' ? <Sun size={14} color="#B45309" /> : null}
-                    {c.kind === 'wind' ? <Wind size={14} color="#1D4ED8" /> : null}
+                    {c.kind === 'timing' ? <Sparkles size={14} color={colors.successText} /> : null}
+                    {c.kind === 'rain' ? <CloudRain size={14} color={colors.rain} /> : null}
+                    {c.kind === 'glare' ? <Sun size={14} color={colors.warningText} /> : null}
+                    {c.kind === 'wind' ? <Wind size={14} color={colors.infoText} /> : null}
                     <Text style={styles.calloutTitle}>{c.title}</Text>
                   </View>
                   <Text style={styles.calloutDetail}>{c.detail}</Text>
@@ -938,22 +945,22 @@ export default function HomeScreen() {
 
               <View style={styles.statGrid}>
                 <View style={styles.statTile}>
-                  <CloudRain size={14} color="#0284C7" />
+                  <CloudRain size={14} color={colors.rain} />
                   <Text style={styles.statLabel}>Rain</Text>
                   <Text style={styles.statVal}>{selectedPoint.precipitationProbability}%</Text>
                 </View>
                 <View style={styles.statTile}>
-                  <Mountain size={14} color="#475569" />
+                  <Mountain size={14} color={colors.secondary} />
                   <Text style={styles.statLabel}>Elev</Text>
                   <Text style={styles.statVal}>{formatElevation(selectedPoint.elevationFeet, units)}</Text>
                 </View>
                 <View style={styles.statTile}>
-                  <Eye size={14} color="#475569" />
+                  <Eye size={14} color={colors.secondary} />
                   <Text style={styles.statLabel}>Vis</Text>
                   <Text style={styles.statVal}>{formatVisibility(selectedPoint.visibilityMeters, units)}</Text>
                 </View>
                 <View style={styles.statTile}>
-                  <Compass size={14} color="#475569" />
+                  <Compass size={14} color={colors.secondary} />
                   <Text style={styles.statLabel}>Clouds</Text>
                   <Text style={styles.statVal}>{selectedPoint.cloudCover}%</Text>
                 </View>
@@ -981,10 +988,10 @@ export default function HomeScreen() {
   );
 }
 
-const styles = StyleSheet.create({
+const useStyles = createThemedStyles((colors) => StyleSheet.create({
   safe: {
     flex: 1,
-    backgroundColor: '#F4F7FB',
+    backgroundColor: colors.canvas,
   },
   scroll: {
     padding: 16,
@@ -1012,16 +1019,16 @@ const styles = StyleSheet.create({
   brandTitle: {
     fontSize: 18,
     fontWeight: '800',
-    color: '#0F1E2E',
+    color: colors.text,
   },
   brandSub: {
     fontSize: 12,
-    color: '#52677D',
+    color: colors.secondary,
   },
   unitBtn: {
-    backgroundColor: '#FFFFFF',
+    backgroundColor: colors.surface,
     borderWidth: 1,
-    borderColor: '#DFE7F1',
+    borderColor: colors.border,
     paddingHorizontal: 12,
     paddingVertical: 7,
     borderRadius: 10,
@@ -1029,14 +1036,14 @@ const styles = StyleSheet.create({
   unitBtnText: {
     fontSize: 12,
     fontWeight: '800',
-    color: '#0F1E2E',
+    color: colors.text,
   },
   card: {
-    backgroundColor: '#FFFFFF',
+    backgroundColor: colors.surface,
     borderRadius: 20,
     padding: 16,
     borderWidth: 1,
-    borderColor: '#DFE7F1',
+    borderColor: colors.border,
     gap: 12,
   },
   inputRow: {
@@ -1051,14 +1058,14 @@ const styles = StyleSheet.create({
   fieldLabel: {
     fontSize: 12,
     fontWeight: '700',
-    color: '#485D73',
+    color: colors.secondary,
   },
   inputWrap: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: '#F8FAFD',
+    backgroundColor: colors.inset,
     borderWidth: 1,
-    borderColor: '#CBD5E1',
+    borderColor: colors.fieldBorder,
     borderRadius: 12,
     paddingLeft: 12,
     paddingRight: 6,
@@ -1068,7 +1075,7 @@ const styles = StyleSheet.create({
     height: 42,
     fontSize: 15,
     fontWeight: '600',
-    color: '#0F1E2E',
+    color: colors.text,
   },
   iconAction: {
     padding: 6,
@@ -1077,33 +1084,33 @@ const styles = StyleSheet.create({
     width: 40,
     height: 42,
     borderRadius: 12,
-    backgroundColor: '#F8FAFD',
+    backgroundColor: colors.inset,
     borderWidth: 1,
-    borderColor: '#DFE7F1',
+    borderColor: colors.border,
     alignItems: 'center',
     justifyContent: 'center',
   },
   suggestionsBox: {
     borderRadius: 12,
     borderWidth: 1,
-    borderColor: '#CBD5E1',
-    backgroundColor: '#FFFFFF',
+    borderColor: colors.fieldBorder,
+    backgroundColor: colors.surface,
     overflow: 'hidden',
   },
   suggestionRow: {
     paddingHorizontal: 12,
     paddingVertical: 10,
     borderBottomWidth: 1,
-    borderBottomColor: '#F1F5F9',
+    borderBottomColor: colors.grid,
   },
   suggestionName: {
     fontSize: 14,
     fontWeight: '700',
-    color: '#0F1E2E',
+    color: colors.text,
   },
   suggestionSub: {
     fontSize: 12,
-    color: '#64748B',
+    color: colors.muted,
   },
   departRow: {
     flexDirection: 'row',
@@ -1119,12 +1126,12 @@ const styles = StyleSheet.create({
     paddingHorizontal: 11,
     paddingVertical: 8,
     borderRadius: 10,
-    backgroundColor: '#EFF6FF',
+    backgroundColor: colors.raised,
   },
   departText: {
     fontSize: 13,
     fontWeight: '700',
-    color: '#1D4ED8',
+    color: colors.infoText,
   },
   quickRow: {
     flexDirection: 'row',
@@ -1135,13 +1142,13 @@ const styles = StyleSheet.create({
     paddingVertical: 6,
     borderRadius: 999,
     borderWidth: 1,
-    borderColor: '#DFE7F1',
-    backgroundColor: '#F8FAFD',
+    borderColor: colors.border,
+    backgroundColor: colors.inset,
   },
   quickChipText: {
     fontSize: 12,
     fontWeight: '700',
-    color: '#485D73',
+    color: colors.secondary,
   },
   primaryBtn: {
     backgroundColor: '#1D7FE2',
@@ -1165,9 +1172,9 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 6,
-    backgroundColor: '#FFFFFF',
+    backgroundColor: colors.surface,
     borderWidth: 1,
-    borderColor: '#DFE7F1',
+    borderColor: colors.border,
     paddingHorizontal: 12,
     paddingVertical: 8,
     borderRadius: 999,
@@ -1175,50 +1182,50 @@ const styles = StyleSheet.create({
   savedChipText: {
     fontSize: 13,
     fontWeight: '700',
-    color: '#0F1E2E',
+    color: colors.text,
   },
   noticeBanner: {
-    backgroundColor: '#ECFDF5',
+    backgroundColor: colors.success,
     borderWidth: 1,
-    borderColor: '#A7F3D0',
+    borderColor: colors.successBorder,
     borderRadius: 14,
     padding: 12,
   },
   noticeText: {
-    color: '#065F46',
+    color: colors.successText,
     fontWeight: '700',
     fontSize: 13,
   },
   errorBanner: {
-    backgroundColor: '#FEF2F2',
+    backgroundColor: colors.danger,
     borderWidth: 1,
-    borderColor: '#FECACA',
+    borderColor: colors.dangerBorder,
     borderRadius: 14,
     padding: 12,
   },
   errorText: {
-    color: '#991B1B',
+    color: colors.dangerText,
     fontWeight: '600',
     fontSize: 13,
   },
   emptyCard: {
-    backgroundColor: '#FFFFFF',
+    backgroundColor: colors.surface,
     borderRadius: 20,
     padding: 24,
     borderWidth: 1,
-    borderColor: '#DFE7F1',
+    borderColor: colors.border,
     alignItems: 'center',
     gap: 10,
   },
   emptyTitle: {
     fontSize: 17,
     fontWeight: '800',
-    color: '#0F1E2E',
+    color: colors.text,
     textAlign: 'center',
   },
   emptyBody: {
     fontSize: 13,
-    color: '#52677D',
+    color: colors.secondary,
     textAlign: 'center',
     lineHeight: 19,
   },
@@ -1233,14 +1240,14 @@ const styles = StyleSheet.create({
     paddingHorizontal: 14,
     paddingVertical: 9,
     borderRadius: 999,
-    backgroundColor: '#EFF6FF',
+    backgroundColor: colors.raised,
     borderWidth: 1,
-    borderColor: '#BFDBFE',
+    borderColor: colors.infoBorder,
   },
   sampleText: {
     fontSize: 13,
     fontWeight: '700',
-    color: '#1D4ED8',
+    color: colors.infoText,
   },
   workspace: {
     gap: 14,
@@ -1257,20 +1264,20 @@ const styles = StyleSheet.create({
   routeTitle: {
     fontSize: 19,
     fontWeight: '800',
-    color: '#0F1E2E',
+    color: colors.text,
   },
   routeMeta: {
     fontSize: 13,
-    color: '#52677D',
+    color: colors.secondary,
     marginTop: 2,
   },
   saveBtn: {
     width: 40,
     height: 40,
     borderRadius: 12,
-    backgroundColor: '#FFFFFF',
+    backgroundColor: colors.surface,
     borderWidth: 1,
-    borderColor: '#DFE7F1',
+    borderColor: colors.border,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -1300,21 +1307,21 @@ const styles = StyleSheet.create({
     paddingHorizontal: 11,
     height: 44,
     borderRadius: 13,
-    backgroundColor: '#FFFFFF',
+    backgroundColor: colors.surface,
     borderWidth: 1,
-    borderColor: '#CBD5E1',
+    borderColor: colors.fieldBorder,
   },
   secondaryBtnActive: {
-    backgroundColor: '#EFF6FF',
-    borderColor: '#1D7FE2',
+    backgroundColor: colors.raised,
+    borderColor: colors.accent,
   },
   secondaryBtnText: {
     fontSize: 13,
     fontWeight: '700',
-    color: '#0F1E2E',
+    color: colors.text,
   },
   secondaryBtnTextActive: {
-    color: '#1D7FE2',
+    color: colors.accent,
   },
   calloutsList: {
     gap: 8,
@@ -1323,24 +1330,24 @@ const styles = StyleSheet.create({
     padding: 13,
     borderRadius: 15,
     borderWidth: 1,
-    backgroundColor: '#FFFFFF',
-    borderColor: '#DFE7F1',
+    backgroundColor: colors.surface,
+    borderColor: colors.border,
   },
   calloutGood: {
-    backgroundColor: '#F0FDF4',
-    borderColor: '#BBF7D0',
+    backgroundColor: colors.success,
+    borderColor: colors.successBorder,
   },
   calloutInfo: {
-    backgroundColor: '#EFF6FF',
-    borderColor: '#BFDBFE',
+    backgroundColor: colors.raised,
+    borderColor: colors.infoBorder,
   },
   calloutCaution: {
-    backgroundColor: '#FFFBEB',
-    borderColor: '#FDE68A',
+    backgroundColor: colors.warning,
+    borderColor: colors.warningBorder,
   },
   calloutAlert: {
-    backgroundColor: '#FEF2F2',
-    borderColor: '#FECACA',
+    backgroundColor: colors.danger,
+    borderColor: colors.dangerBorder,
   },
   calloutTitleRow: {
     flexDirection: 'row',
@@ -1351,17 +1358,17 @@ const styles = StyleSheet.create({
   calloutTitle: {
     fontSize: 14,
     fontWeight: '800',
-    color: '#0F1E2E',
+    color: colors.text,
   },
   calloutDetail: {
     fontSize: 12,
-    color: '#475569',
+    color: colors.secondary,
     lineHeight: 17,
   },
   sectionTitle: {
     fontSize: 15,
     fontWeight: '800',
-    color: '#0F1E2E',
+    color: colors.text,
   },
   timingRow: {
     gap: 8,
@@ -1370,14 +1377,14 @@ const styles = StyleSheet.create({
     width: 126,
     padding: 10,
     borderRadius: 14,
-    backgroundColor: '#F8FAFD',
+    backgroundColor: colors.inset,
     borderWidth: 1,
-    borderColor: '#DFE7F1',
+    borderColor: colors.border,
     gap: 5,
   },
   timingPillSelected: {
-    backgroundColor: '#E8F3FF',
-    borderColor: '#1D7FE2',
+    backgroundColor: colors.selected,
+    borderColor: colors.accent,
   },
   timingTop: {
     flexDirection: 'row',
@@ -1387,10 +1394,10 @@ const styles = StyleSheet.create({
   timingOffset: {
     fontSize: 11,
     fontWeight: '700',
-    color: '#52677D',
+    color: colors.secondary,
   },
   bestBadge: {
-    backgroundColor: '#DCFCE7',
+    backgroundColor: colors.successBadge,
     paddingHorizontal: 6,
     paddingVertical: 1,
     borderRadius: 999,
@@ -1398,7 +1405,7 @@ const styles = StyleSheet.create({
   bestBadgeText: {
     fontSize: 10,
     fontWeight: '800',
-    color: '#166534',
+    color: colors.successText,
   },
   timingMid: {
     flexDirection: 'row',
@@ -1408,11 +1415,11 @@ const styles = StyleSheet.create({
   timingTime: {
     fontSize: 14,
     fontWeight: '800',
-    color: '#0F1E2E',
+    color: colors.text,
   },
   timingMeta: {
     fontSize: 11,
-    color: '#52677D',
+    color: colors.secondary,
   },
   spotlightTop: {
     flexDirection: 'row',
@@ -1425,7 +1432,7 @@ const styles = StyleSheet.create({
   spotlightStop: {
     fontSize: 12,
     fontWeight: '700',
-    color: '#1D7FE2',
+    color: colors.accent,
   },
   spotlightTempRow: {
     flexDirection: 'row',
@@ -1436,12 +1443,12 @@ const styles = StyleSheet.create({
   spotlightTemp: {
     fontSize: 28,
     fontWeight: '800',
-    color: '#0F1E2E',
+    color: colors.text,
   },
   spotlightCond: {
     fontSize: 13,
     fontWeight: '600',
-    color: '#485D73',
+    color: colors.secondary,
   },
   statGrid: {
     flexDirection: 'row',
@@ -1455,19 +1462,19 @@ const styles = StyleSheet.create({
     gap: 6,
     padding: 10,
     borderRadius: 12,
-    backgroundColor: '#F8FAFD',
+    backgroundColor: colors.inset,
     borderWidth: 1,
-    borderColor: '#DFE7F1',
+    borderColor: colors.border,
   },
   statLabel: {
     fontSize: 12,
-    color: '#64748B',
+    color: colors.muted,
     fontWeight: '600',
   },
   statVal: {
     marginLeft: 'auto',
     fontSize: 13,
     fontWeight: '800',
-    color: '#0F1E2E',
+    color: colors.text,
   },
-});
+}));

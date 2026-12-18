@@ -27,8 +27,8 @@ export function WindshieldCompass({ point, units }: WindshieldCompassProps) {
     <div className="compass-box">
       <svg width="144" height="144" viewBox="0 0 144 144" aria-label="Sun and wind relative to car">
         {/* Soft compass ring */}
-        <circle cx="72" cy="72" r="60" fill="#F8FAFC" stroke="#E2E8F0" strokeWidth="1.5" strokeDasharray="4 4" />
-        <text x="72" y="19" textAnchor="middle" fontSize="9" fontWeight="700" fill="#94A3B8">
+        <circle cx="72" cy="72" r="60" fill="var(--compass-face)" stroke="var(--border)" strokeWidth="1.5" strokeDasharray="4 4" />
+        <text x="72" y="19" textAnchor="middle" fontSize="9" fontWeight="700" fill="var(--ink-3)">
           AHEAD
         </text>
 
@@ -48,7 +48,7 @@ export function WindshieldCompass({ point, units }: WindshieldCompassProps) {
             <circle cx={sunX} cy={sunY} r="9" fill="#FFBE2E" stroke="#FFFFFF" strokeWidth="2.5" />
           </>
         ) : (
-          <circle cx={sunX} cy={sunY} r="7" fill="#64748B" stroke="#FFFFFF" strokeWidth="2" opacity="0.55" />
+          <circle cx={sunX} cy={sunY} r="7" fill="var(--ink-3)" stroke="var(--surface)" strokeWidth="2" opacity="0.55" />
         )}
 
         {/* Wind vector arrow */}

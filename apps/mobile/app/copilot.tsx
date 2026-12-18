@@ -19,6 +19,7 @@ import {
 } from '@trip-weather/core';
 import { WeatherGlyph } from '../src/components/WeatherGlyph';
 import { WindshieldCompass } from '../src/components/WindshieldCompass';
+import { createThemedStyles } from '../src/theme';
 import {
   handleLocationSample,
   setCopilotOverlayEnabled,
@@ -39,6 +40,7 @@ import {
 import { loadCopilotState, loadLastRouteBase } from '../src/services/storage';
 
 export default function CopilotScreen() {
+  const { styles, colors } = useStyles();
   const router = useRouter();
   const [route, setRoute] = useState<RouteWeather | null>(null);
   const [units, setUnits] = useState<UnitSystem>('imperial');
@@ -173,7 +175,7 @@ export default function CopilotScreen() {
   return (
     <ScrollView contentContainerStyle={styles.scroll} showsVerticalScrollIndicator={false}>
       <View style={styles.statusBanner}>
-        <Radio size={18} color="#16A34A" />
+        <Radio size={18} color={colors.successText} />
         <View style={styles.statusCopy}>
           <Text style={styles.statusTitle}>Co-Pilot Active</Text>
           <Text style={styles.statusSub}>
@@ -184,7 +186,7 @@ export default function CopilotScreen() {
 
       {progress?.isOffRoute ? (
         <View style={styles.offRouteCard}>
-          <AlertTriangle size={18} color="#B45309" />
+          <AlertTriangle size={18} color={colors.warningText} />
           <Text style={styles.offRouteText}>
             You appear off the planned corridor ({Math.round(progress.offRouteMeters / 1609.34)} mi away).
             Re-plan if Google Maps detoured onto a new highway.
@@ -245,26 +247,26 @@ export default function CopilotScreen() {
           {/* Voice callouts toggle */}
           <View style={styles.toggleCard}>
             <View style={styles.toggleLeft}>
-              <Volume2 size={18} color="#1D7FE2" />
+              <Volume2 size={18} color={colors.accent} />
               <View>
                 <Text style={styles.toggleTitle}>Hands-free spoken alerts</Text>
                 <Text style={styles.toggleSub}>Speaks weather changes over car Bluetooth</Text>
               </View>
             </View>
-            <Switch value={voiceEnabled} onValueChange={(v) => void handleToggleVoice(v)} />
+            <Switch value={voiceEnabled} onValueChange={(v) => void handleToggleVoice(v)} trackColor={{ false: colors.border, true: colors.accent }} thumbColor={colors.surface} />
           </View>
 
           {/* Floating overlay pill toggle (Android) */}
           {isOverlaySupported() ? (
             <View style={styles.toggleCard}>
               <View style={styles.toggleLeft}>
-                <Layers size={18} color="#1D7FE2" />
+                <Layers size={18} color={colors.accent} />
                 <View>
                   <Text style={styles.toggleTitle}>Floating pill over Maps</Text>
                   <Text style={styles.toggleSub}>Draggable mini weather badge over other apps</Text>
                 </View>
               </View>
-              <Switch value={overlayVisible} onValueChange={(v) => void handleToggleOverlay(v)} />
+              <Switch value={overlayVisible} onValueChange={(v) => void handleToggleOverlay(v)} trackColor={{ false: colors.border, true: colors.accent }} thumbColor={colors.surface} />
             </View>
           ) : null}
 
@@ -276,7 +278,7 @@ export default function CopilotScreen() {
             </Pressable>
 
             <Pressable style={styles.stopBtn} onPress={() => void handleStop()}>
-              <Square size={15} color="#B91C1C" />
+              <Square size={15} color={colors.dangerText} />
               <Text style={styles.stopBtnText}>End Co-Pilot</Text>
             </Pressable>
           </View>
@@ -290,7 +292,7 @@ export default function CopilotScreen() {
   );
 }
 
-const styles = StyleSheet.create({
+const useStyles = createThemedStyles((colors) => StyleSheet.create({
   scroll: {
     padding: 16,
     paddingBottom: 42,
@@ -300,9 +302,9 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 10,
-    backgroundColor: '#F0FDF4',
+    backgroundColor: colors.success,
     borderWidth: 1,
-    borderColor: '#BBF7D0',
+    borderColor: colors.successBorder,
     borderRadius: 16,
     padding: 14,
   },
@@ -312,19 +314,19 @@ const styles = StyleSheet.create({
   statusTitle: {
     fontSize: 15,
     fontWeight: '800',
-    color: '#166534',
+    color: colors.successText,
   },
   statusSub: {
     fontSize: 12,
-    color: '#15803D',
+    color: colors.successText,
   },
   offRouteCard: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 10,
-    backgroundColor: '#FFFBEB',
+    backgroundColor: colors.warning,
     borderWidth: 1,
-    borderColor: '#FDE68A',
+    borderColor: colors.warningBorder,
     borderRadius: 14,
     padding: 12,
   },
@@ -332,25 +334,25 @@ const styles = StyleSheet.create({
     flex: 1,
     fontSize: 12,
     fontWeight: '600',
-    color: '#92400E',
+    color: colors.warningText,
   },
   card: {
-    backgroundColor: '#FFFFFF',
+    backgroundColor: colors.surface,
     borderRadius: 20,
     padding: 16,
     borderWidth: 1,
-    borderColor: '#DFE7F1',
+    borderColor: colors.border,
     gap: 10,
   },
   destination: {
     fontSize: 18,
     fontWeight: '800',
-    color: '#0F1E2E',
+    color: colors.text,
   },
   progressTrack: {
     height: 10,
     borderRadius: 999,
-    backgroundColor: '#E2E8F0',
+    backgroundColor: colors.grid,
     overflow: 'hidden',
   },
   progressFill: {
@@ -366,18 +368,18 @@ const styles = StyleSheet.create({
   statBig: {
     fontSize: 16,
     fontWeight: '800',
-    color: '#0F1E2E',
+    color: colors.text,
   },
   statSub: {
     fontSize: 13,
     fontWeight: '600',
-    color: '#64748B',
+    color: colors.muted,
   },
   kicker: {
     fontSize: 11,
     fontWeight: '800',
     letterSpacing: 0.8,
-    color: '#1D7FE2',
+    color: colors.accent,
   },
   nowRow: {
     flexDirection: 'row',
@@ -387,44 +389,44 @@ const styles = StyleSheet.create({
   bigTemp: {
     fontSize: 34,
     fontWeight: '800',
-    color: '#0F1E2E',
+    color: colors.text,
   },
   nowCond: {
     fontSize: 14,
     fontWeight: '600',
-    color: '#485D73',
+    color: colors.secondary,
   },
   clearAhead: {
     fontSize: 14,
-    color: '#485D73',
+    color: colors.secondary,
     lineHeight: 20,
   },
   alertRow: {
     padding: 12,
     borderRadius: 12,
-    backgroundColor: '#FEF2F2',
+    backgroundColor: colors.danger,
     borderWidth: 1,
-    borderColor: '#FECACA',
+    borderColor: colors.dangerBorder,
     gap: 3,
   },
   alertTitle: {
     fontSize: 14,
     fontWeight: '800',
-    color: '#991B1B',
+    color: colors.dangerText,
   },
   alertBody: {
     fontSize: 12,
-    color: '#7F1D1D',
+    color: colors.dangerText,
   },
   toggleCard: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    backgroundColor: '#FFFFFF',
+    backgroundColor: colors.surface,
     borderRadius: 16,
     padding: 14,
     borderWidth: 1,
-    borderColor: '#DFE7F1',
+    borderColor: colors.border,
   },
   toggleLeft: {
     flexDirection: 'row',
@@ -435,11 +437,11 @@ const styles = StyleSheet.create({
   toggleTitle: {
     fontSize: 14,
     fontWeight: '700',
-    color: '#0F1E2E',
+    color: colors.text,
   },
   toggleSub: {
     fontSize: 12,
-    color: '#64748B',
+    color: colors.muted,
   },
   controls: {
     gap: 10,
@@ -465,13 +467,13 @@ const styles = StyleSheet.create({
     gap: 8,
     height: 46,
     borderRadius: 14,
-    backgroundColor: '#FEF2F2',
+    backgroundColor: colors.danger,
     borderWidth: 1,
-    borderColor: '#FECACA',
+    borderColor: colors.dangerBorder,
   },
   stopBtnText: {
-    color: '#B91C1C',
+    color: colors.dangerText,
     fontWeight: '800',
     fontSize: 14,
   },
-});
+}));

@@ -53,11 +53,11 @@ export default function WeatherCharts({ points, selectedIndex, units }: WeatherC
   const elevUnit = units === 'metric' ? 'm' : 'ft';
 
   const tooltipStyle = {
-    background: '#FFFFFF',
-    border: '1px solid #CBD5E1',
+    background: 'var(--surface)',
+    border: '1px solid var(--border-strong)',
     borderRadius: 12,
-    boxShadow: '0 8px 24px rgba(15, 30, 46, 0.1)',
-    color: '#0F1E2E',
+    boxShadow: 'var(--shadow-card)',
+    color: 'var(--ink)',
   };
 
   return (
@@ -87,16 +87,16 @@ export default function WeatherCharts({ points, selectedIndex, units }: WeatherC
         {activeTab === 'temp' ? (
           <ResponsiveContainer width="100%" height={290}>
             <LineChart data={data} margin={{ left: -8, right: 8, top: 12, bottom: 0 }}>
-              <CartesianGrid strokeDasharray="3 3" stroke="#E2E8F0" />
-              <XAxis dataKey="eta" stroke="#64748B" fontSize={12} />
-              <YAxis yAxisId="temp" stroke="#64748B" fontSize={12} unit={tempUnit} />
-              <YAxis yAxisId="elev" orientation="right" stroke="#94A3B8" fontSize={11} unit={` ${elevUnit}`} />
+              <CartesianGrid strokeDasharray="3 3" stroke="var(--chart-grid)" />
+              <XAxis dataKey="eta" stroke="var(--chart-axis)" fontSize={12} />
+              <YAxis yAxisId="temp" stroke="var(--chart-axis)" fontSize={12} unit={tempUnit} />
+              <YAxis yAxisId="elev" orientation="right" stroke="var(--chart-secondary)" fontSize={11} unit={` ${elevUnit}`} />
               <Tooltip contentStyle={tooltipStyle} />
               <Legend />
-              {selectedEta ? <ReferenceLine yAxisId="temp" x={selectedEta} stroke="#0F1E2E" strokeDasharray="4 4" /> : null}
+              {selectedEta ? <ReferenceLine yAxisId="temp" x={selectedEta} stroke="var(--chart-reference)" strokeDasharray="4 4" /> : null}
               <Line yAxisId="temp" type="monotone" dataKey="temp" name={`Temp (${tempUnit})`} stroke="#F97316" strokeWidth={3} dot={{ r: 3.5 }} />
               <Line yAxisId="temp" type="monotone" dataKey="feels" name={`Feels like (${tempUnit})`} stroke="#FB7185" strokeWidth={2} strokeDasharray="4 4" dot={false} />
-              <Line yAxisId="elev" type="monotone" dataKey="elevation" name={`Elevation (${elevUnit})`} stroke="#94A3B8" strokeWidth={2} dot={false} />
+              <Line yAxisId="elev" type="monotone" dataKey="elevation" name={`Elevation (${elevUnit})`} stroke="var(--chart-secondary)" strokeWidth={2} dot={false} />
             </LineChart>
           </ResponsiveContainer>
         ) : null}
@@ -114,14 +114,14 @@ export default function WeatherCharts({ points, selectedIndex, units }: WeatherC
                   <stop offset="95%" stopColor="#94A3B8" stopOpacity={0.02} />
                 </linearGradient>
               </defs>
-              <CartesianGrid strokeDasharray="3 3" stroke="#E2E8F0" />
-              <XAxis dataKey="eta" stroke="#64748B" fontSize={12} />
-              <YAxis stroke="#64748B" fontSize={12} domain={[0, 100]} unit="%" />
+              <CartesianGrid strokeDasharray="3 3" stroke="var(--chart-grid)" />
+              <XAxis dataKey="eta" stroke="var(--chart-axis)" fontSize={12} />
+              <YAxis stroke="var(--chart-axis)" fontSize={12} domain={[0, 100]} unit="%" />
               <Tooltip contentStyle={tooltipStyle} />
               <Legend />
-              {selectedEta ? <ReferenceLine x={selectedEta} stroke="#0F1E2E" strokeDasharray="4 4" /> : null}
-              <Area type="monotone" dataKey="cloud" name="Cloud cover %" stroke="#94A3B8" fill="url(#cloudFill)" strokeWidth={2} />
-              <Area type="monotone" dataKey="precip" name="Precip chance %" stroke="#0284C7" fill="url(#rainFill)" strokeWidth={3} />
+              {selectedEta ? <ReferenceLine x={selectedEta} stroke="var(--chart-reference)" strokeDasharray="4 4" /> : null}
+              <Area type="monotone" dataKey="cloud" name="Cloud cover %" stroke="var(--chart-secondary)" fill="url(#cloudFill)" strokeWidth={2} />
+              <Area type="monotone" dataKey="precip" name="Precip chance %" stroke="var(--chart-rain)" fill="url(#rainFill)" strokeWidth={3} />
             </AreaChart>
           </ResponsiveContainer>
         ) : null}
@@ -139,13 +139,13 @@ export default function WeatherCharts({ points, selectedIndex, units }: WeatherC
                   <stop offset="95%" stopColor="#EF4444" stopOpacity={0.03} />
                 </linearGradient>
               </defs>
-              <CartesianGrid strokeDasharray="3 3" stroke="#E2E8F0" />
-              <XAxis dataKey="eta" stroke="#64748B" fontSize={12} />
-              <YAxis yAxisId="sun" stroke="#64748B" fontSize={12} />
+              <CartesianGrid strokeDasharray="3 3" stroke="var(--chart-grid)" />
+              <XAxis dataKey="eta" stroke="var(--chart-axis)" fontSize={12} />
+              <YAxis yAxisId="sun" stroke="var(--chart-axis)" fontSize={12} />
               <YAxis yAxisId="glare" orientation="right" stroke="#EF4444" fontSize={12} domain={[0, 100]} unit="%" />
               <Tooltip contentStyle={tooltipStyle} />
               <Legend />
-              {selectedEta ? <ReferenceLine yAxisId="sun" x={selectedEta} stroke="#0F1E2E" strokeDasharray="4 4" /> : null}
+              {selectedEta ? <ReferenceLine yAxisId="sun" x={selectedEta} stroke="var(--chart-reference)" strokeDasharray="4 4" /> : null}
               <Area yAxisId="sun" type="monotone" dataKey="sun" name="Sunlight (W/m²)" stroke="#F59E0B" fill="url(#sunFill)" strokeWidth={2.5} />
               <Area yAxisId="glare" type="monotone" dataKey="glare" name="Forward glare %" stroke="#EF4444" fill="url(#glareFill)" strokeWidth={3} />
             </AreaChart>
@@ -155,12 +155,12 @@ export default function WeatherCharts({ points, selectedIndex, units }: WeatherC
         {activeTab === 'wind' ? (
           <ResponsiveContainer width="100%" height={290}>
             <LineChart data={data} margin={{ left: -8, right: 8, top: 12, bottom: 0 }}>
-              <CartesianGrid strokeDasharray="3 3" stroke="#E2E8F0" />
-              <XAxis dataKey="eta" stroke="#64748B" fontSize={12} />
-              <YAxis stroke="#64748B" fontSize={12} unit={` ${speedUnit}`} />
+              <CartesianGrid strokeDasharray="3 3" stroke="var(--chart-grid)" />
+              <XAxis dataKey="eta" stroke="var(--chart-axis)" fontSize={12} />
+              <YAxis stroke="var(--chart-axis)" fontSize={12} unit={` ${speedUnit}`} />
               <Tooltip contentStyle={tooltipStyle} />
               <Legend />
-              {selectedEta ? <ReferenceLine x={selectedEta} stroke="#0F1E2E" strokeDasharray="4 4" /> : null}
+              {selectedEta ? <ReferenceLine x={selectedEta} stroke="var(--chart-reference)" strokeDasharray="4 4" /> : null}
               <Line type="monotone" dataKey="gusts" name={`Gusts (${speedUnit})`} stroke="#EC4899" strokeWidth={3} dot={{ r: 3 }} />
               <Line type="monotone" dataKey="wind" name={`Steady wind (${speedUnit})`} stroke="#0EA5E9" strokeWidth={2.5} dot={false} />
               <Line type="monotone" dataKey="crosswind" name={`Crosswind (${speedUnit})`} stroke="#8B5CF6" strokeWidth={2} strokeDasharray="4 4" dot={false} />

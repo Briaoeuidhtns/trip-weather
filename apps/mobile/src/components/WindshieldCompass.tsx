@@ -2,6 +2,7 @@ import React from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import Svg, { Circle, G, Line, Path, Rect, Text as SvgText } from 'react-native-svg';
 import { formatSpeed, type UnitSystem, type WeatherPoint } from '@trip-weather/core';
+import { createThemedStyles } from '../theme';
 
 type WindshieldCompassProps = {
   point: WeatherPoint;
@@ -9,6 +10,7 @@ type WindshieldCompassProps = {
 };
 
 export function WindshieldCompass({ point, units }: WindshieldCompassProps) {
+  const { styles, colors } = useStyles();
   const sunRad = ((point.sunRelativeAngle - 90) * Math.PI) / 180;
   const sunX = 64 + Math.cos(sunRad) * 46;
   const sunY = 64 + Math.sin(sunRad) * 46;
@@ -25,8 +27,8 @@ export function WindshieldCompass({ point, units }: WindshieldCompassProps) {
   return (
     <View style={styles.box}>
       <Svg width={128} height={128} viewBox="0 0 128 128">
-        <Circle cx="64" cy="64" r="54" fill="#F8FAFC" stroke="#E2E8F0" strokeWidth="1.5" strokeDasharray="4 4" />
-        <SvgText x="64" y="18" textAnchor="middle" fontSize="8" fontWeight="700" fill="#94A3B8">
+        <Circle cx="64" cy="64" r="54" fill={colors.inset} stroke={colors.border} strokeWidth="1.5" strokeDasharray="4 4" />
+        <SvgText x="64" y="18" textAnchor="middle" fontSize="8" fontWeight="700" fill={colors.muted}>
           AHEAD
         </SvgText>
 
@@ -99,16 +101,16 @@ export function WindshieldCompass({ point, units }: WindshieldCompassProps) {
   );
 }
 
-const styles = StyleSheet.create({
+const useStyles = createThemedStyles((colors) => StyleSheet.create({
   box: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 12,
     padding: 12,
     borderRadius: 16,
-    backgroundColor: '#F8FAFD',
+    backgroundColor: colors.inset,
     borderWidth: 1,
-    borderColor: '#DFE7F1',
+    borderColor: colors.border,
   },
   meta: {
     flex: 1,
@@ -131,11 +133,11 @@ const styles = StyleSheet.create({
   title: {
     fontSize: 13,
     fontWeight: '700',
-    color: '#0F1E2E',
+    color: colors.text,
   },
   sub: {
     fontSize: 12,
-    color: '#52677D',
+    color: colors.secondary,
     marginTop: 1,
   },
-});
+}));

@@ -18,6 +18,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
+import android.content.res.Configuration
 import android.graphics.Color
 import android.graphics.PixelFormat
 import android.graphics.Typeface
@@ -62,6 +63,7 @@ class WeatherOverlayService : Service() {
   private var badgeView: TextView? = null
   private var headlineView: TextView? = null
   private var subtextView: TextView? = null
+  private var closeView: TextView? = null
   private var layoutParams: WindowManager.LayoutParams? = null
   private var isForeground: Boolean = false
 
@@ -215,6 +217,20 @@ class WeatherOverlayService : Service() {
     }
   }
 
+  override fun onConfigurationChanged(newConfig: Configuration) {
+    super.onConfigurationChanged(newConfig)
+    applyOverlayTheme(newConfig)
+  }
+
+  private fun applyOverlayTheme(config: Configuration) {
+    val background = rootView?.background as? GradientDrawable ?: return
+    val dark = (config.uiMode and Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES
+    background.setColor(Color.parseColor(if (dark) "#F5162231" else "#F5FFFFFF"))
+    headlineView?.setTextColor(Color.parseColor(if (dark) "#EDF4FC" else "#0F1E2E"))
+    subtextView?.setTextColor(Color.parseColor(if (dark) "#B6C7DA" else "#485D73"))
+    closeView?.setTextColor(Color.parseColor(if (dark) "#9CB0C6" else "#64748B"))
+  }
+
   private fun createOverlay(emoji: String, headline: String, subtext: String, accentHex: String) {
     val wm = getSystemService(WINDOW_SERVICE) as WindowManager
     windowManager = wm
@@ -224,7 +240,6 @@ class WeatherOverlayService : Service() {
     val pillBg = GradientDrawable().apply {
       shape = GradientDrawable.RECTANGLE
       cornerRadius = dp(24).toFloat()
-      setColor(Color.parseColor("#F5FFFFFF"))
       setStroke(dp(2), accentColor)
     }
 
@@ -262,7 +277,6 @@ class WeatherOverlayService : Service() {
 
     val headlineTv = TextView(this).apply {
       text = headline
-      setTextColor(Color.parseColor("#0F1E2E"))
       setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
       setTypeface(null, Typeface.BOLD)
       maxLines = 1
@@ -270,7 +284,6 @@ class WeatherOverlayService : Service() {
 
     val subtextTv = TextView(this).apply {
       text = subtext
-      setTextColor(Color.parseColor("#485D73"))
       setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
       maxLines = 1
     }
@@ -280,7 +293,6 @@ class WeatherOverlayService : Service() {
 
     val closeBtn = TextView(this).apply {
       text = "×"
-      setTextColor(Color.parseColor("#64748B"))
       setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f)
       setTypeface(null, Typeface.BOLD)
       gravity = Gravity.CENTER
@@ -361,12 +373,14 @@ class WeatherOverlayService : Service() {
       }
     }
 
-    wm.addView(container, params)
     rootView = container
     badgeView = badge
     headlineView = headlineTv
     subtextView = subtextTv
+    closeView = closeBtn
     layoutParams = params
+    applyOverlayTheme(resources.configuration)
+    wm.addView(container, params)
   }
 
   private fun updateOverlayContent(emoji: String, headline: String, subtext: String, accentHex: String) {
@@ -385,6 +399,7 @@ class WeatherOverlayService : Service() {
     badgeView = null
     headlineView = null
     subtextView = null
+    closeView = null
     layoutParams = null
     if (view != null) {
       try {

@@ -49,8 +49,8 @@ export function RouteMap({
       attributionControl: true,
     });
 
-    L.tileLayer('https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png', {
-      attribution: '&copy; OpenStreetMap &copy; CARTO',
+    L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
+      attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a>',
       maxZoom: 18,
     }).addTo(map);
 
@@ -61,6 +61,7 @@ export function RouteMap({
       map.remove();
       mapRef.current = null;
       overlayGroupRef.current = null;
+      lastRouteKeyRef.current = '';
     };
   }, []);
 
@@ -72,7 +73,6 @@ export function RouteMap({
 
     group.clearLayers();
 
-    // Base route shadow for crisp contrast against light Voyager map
     const latLngs = route.geometry.map((c) => [c.lat, c.lon] as [number, number]);
     if (latLngs.length >= 2) {
       L.polyline(latLngs, {

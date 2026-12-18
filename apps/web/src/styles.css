@@ -13,6 +13,13 @@
   --radius-lg: 22px;
   --radius-md: 14px;
   --shadow-card: 0 2px 10px rgba(15, 30, 46, 0.04), 0 12px 28px rgba(15, 30, 46, 0.04);
+  --chart-grid: #e2e8f0;
+  --chart-axis: #64748b;
+  --chart-secondary: #94a3b8;
+  --chart-reference: #0f1e2e;
+  --chart-rain: #0284c7;
+  --compass-face: #f8fafc;
+  color-scheme: light;
 
   color: var(--ink);
   background: var(--bg);
@@ -1182,5 +1189,214 @@ input {
   .compass-box {
     flex-direction: column;
     text-align: left;
+  }
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #0d1520;
+    --surface: #162231;
+    --surface-soft: #101b29;
+    --border: #32465b;
+    --border-strong: #456079;
+    --ink: #edf4fc;
+    --ink-2: #b6c7da;
+    --ink-3: #9cb0c6;
+    --sky-accent: #80c0ff;
+    --sky-accent-hover: #abd6ff;
+    --shadow-card: 0 2px 10px rgba(0, 0, 0, 0.14), 0 12px 28px rgba(0, 0, 0, 0.12);
+    --chart-grid: #32465b;
+    --chart-axis: #b6c7da;
+    --chart-secondary: #a9bdd3;
+    --chart-reference: #edf4fc;
+    --chart-rain: #38bdf8;
+    --compass-face: #243548;
+    color-scheme: dark;
+  }
+
+  body {
+    background: linear-gradient(180deg, #172b40 0%, var(--bg) 260px, var(--bg) 100%);
+  }
+
+  .unit-switch button.is-active,
+  .primary-btn {
+    background: var(--sky-accent);
+    color: #0d1520;
+  }
+
+  .primary-btn:hover:not(:disabled) {
+    color: #0d1520;
+  }
+
+  .gmaps-btn:hover,
+  .chip-btn:hover,
+  .sample-pill:hover,
+  .field-icon-btn:hover,
+  .swap-btn:hover,
+  .suggestion-item:hover,
+  .timing-pill:hover,
+  .itinerary-table tbody tr:hover {
+    background: #243548;
+  }
+
+  .location-field input:focus,
+  .date-field input:focus,
+  .suggestions-menu,
+  .pill-toggle-btn.is-active {
+    background: var(--surface);
+  }
+
+  .location-field input::placeholder,
+  .date-field input::placeholder {
+    color: var(--ink-3);
+  }
+
+  .field-icon-btn:hover,
+  .swap-btn:hover,
+  .chip-btn:hover,
+  .sample-pill:hover,
+  .gmaps-btn:hover {
+    color: var(--sky-accent);
+  }
+
+  .swap-btn:hover {
+    border-color: var(--sky-accent);
+  }
+
+  .planner-footer,
+  .itinerary-table th,
+  .itinerary-table td {
+    border-color: var(--border);
+  }
+
+  .notice-banner,
+  .callout-pill.severity-good {
+    background: #15352f;
+    border-color: #2c6752;
+    color: #adf0c6;
+  }
+
+  .warn-banner,
+  .callout-pill.severity-caution {
+    background: #3a2b1b;
+    border-color: #80622e;
+    color: #ffdb96;
+  }
+
+  .error-banner,
+  .callout-pill.severity-alert {
+    background: #3c222c;
+    border-color: #8a4150;
+    color: #ffc2c9;
+  }
+
+  .callout-pill.severity-info {
+    background: #172e49;
+    border-color: #3b6492;
+    color: #b8d9ff;
+  }
+
+  .callout-pill.severity-good .callout-title,
+  .best-badge {
+    color: #adf0c6;
+  }
+
+  .callout-pill.severity-info .callout-title {
+    color: #b8d9ff;
+  }
+
+  .callout-pill.severity-caution .callout-title {
+    color: #ffdb96;
+  }
+
+  .callout-pill.severity-alert .callout-title {
+    color: #ffc2c9;
+  }
+
+  .callout-pill p {
+    color: var(--ink-2);
+  }
+
+  .commit-shift-btn {
+    background: #1d665b;
+  }
+
+  .sky-ribbon {
+    border-color: var(--border);
+  }
+
+  .sky-ribbon-horizon {
+    opacity: 0.64;
+  }
+
+  .timing-pill.is-selected,
+  .itinerary-table tbody tr.is-selected {
+    background: #203c58;
+  }
+
+  .timing-pill.is-selected {
+    box-shadow: 0 0 0 2px rgba(128, 192, 255, 0.22);
+  }
+
+  .best-badge {
+    background: #214937;
+  }
+
+  .leaflet-host {
+    background: #101b29;
+  }
+
+  /* Leave the weather route, markers, and controls in their own colors. */
+  .leaflet-host .leaflet-tile-pane {
+    filter: invert(1) hue-rotate(180deg) saturate(0.55) brightness(1.1) contrast(0.85);
+  }
+
+  .leaflet-container .leaflet-control-zoom a,
+  .leaflet-container .leaflet-control-attribution {
+    background: var(--surface);
+    color: var(--ink);
+  }
+
+  .leaflet-container .leaflet-control-zoom a {
+    border-color: var(--border);
+  }
+
+  .leaflet-container .leaflet-control-zoom a:hover {
+    background: #243548;
+    color: var(--sky-accent);
+  }
+
+  .leaflet-container .leaflet-control-attribution a {
+    color: var(--sky-accent);
+  }
+
+  .leaflet-container .leaflet-tooltip {
+    background: var(--surface);
+    border-color: var(--border);
+    color: var(--ink);
+    box-shadow: var(--shadow-card);
+  }
+
+  .leaflet-container .leaflet-tooltip-top::before {
+    border-top-color: var(--border);
+  }
+
+  .recharts-legend-item-text,
+  .recharts-default-tooltip .recharts-tooltip-label {
+    color: var(--ink) !important;
+  }
+
+  .recharts-default-tooltip .recharts-tooltip-item {
+    color: var(--ink-2) !important;
+  }
+
+  .recharts-tooltip-wrapper .recharts-default-tooltip {
+    background: var(--surface) !important;
+    border-color: var(--border) !important;
+  }
+
+  .skeleton-block {
+    background: linear-gradient(90deg, #182838 25%, #243548 50%, #182838 75%);
+    background-size: 220% 100%;
   }
 }
