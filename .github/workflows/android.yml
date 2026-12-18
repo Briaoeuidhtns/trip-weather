@@ -26,74 +26,40 @@ jobs:
       - uses: actions/checkout@v5
         with:
           persist-credentials: false
-      - uses: pnpm/action-setup@v4
-      - uses: actions/setup-node@v6
-        with:
-          node-version: 22
-          cache: pnpm
-      - run: pnpm install --frozen-lockfile
+      - uses: DeterminateSystems/nix-installer-action@v20
       - name: Typecheck mobile and core
-        run: pnpm --filter '@trip-weather/mobile...' typecheck
-
-      - name: Install Android build tools
-        if: github.event_name != 'pull_request'
-        run: |
-          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" \
-            'platforms;android-37.0' 'build-tools;37.0.0' 'ndk;27.1.12297006' 'cmake;3.22.1'
-      - uses: actions/setup-java@v5
-        if: github.event_name != 'pull_request'
-        with:
-          distribution: temurin
-          java-version: 17
+        run: nix build .#mobile-check --no-link
       - name: Build standalone Android app
         if: github.event_name != 'pull_request'
-        working-directory: apps/mobile
-        env:
-          NODE_ENV: production
         run: |
-          pnpm exec expo prebuild --platform android --no-install
-          cd android
-          # Expo signs release builds with its debug key. Keep that only for previews.
-          cat >> app/build.gradle <<'GRADLE'
-
-          android {
-              defaultConfig {
-                  versionCode = System.getenv('GITHUB_RUN_NUMBER').toInteger() + 1
-                  if (System.getenv('RELEASE').toBoolean()) {
-                      versionName System.getenv('GITHUB_REF_NAME').substring(1)
-                  }
-              }
-              buildTypes.release {
-                  if (System.getenv('PREVIEW').toBoolean()) {
-                      applicationIdSuffix '.preview'
-                  } else {
-                      signingConfig = null
-                  }
-              }
-          }
-          GRADLE
-          tasks=(:app:assembleRelease)
-          if [[ "$RELEASE" == true ]]; then tasks+=(:app:bundleRelease); fi
-          ./gradlew --no-daemon --max-workers=2 "${tasks[@]}"
-          if [[ "$PREVIEW" != true ]]; then
+          # Expo reads both fields during prebuild. Keep the local defaults outside CI.
+          config=apps/mobile/app.json
+          jq '.expo.android.versionCode = (env.GITHUB_RUN_NUMBER | tonumber) + 1 |
+              if env.RELEASE == "true" then .expo.version = env.GITHUB_REF_NAME[1:] else . end' \
+            "$config" > "$RUNNER_TEMP/app.json"
+          mv "$RUNNER_TEMP/app.json" "$config"
+          if [[ "$PREVIEW" == true ]]; then
+            nix build .#android-preview
+          else
+            nix build .#android
             mkdir unsigned
-            mv app/build/outputs/apk/release/app-release-unsigned.apk unsigned/
+            cp result/trip-weather-unsigned.apk unsigned/app-release-unsigned.apk
             if [[ "$RELEASE" == true ]]; then
-              mv app/build/outputs/bundle/release/app-release.aab unsigned/
+              cp result/trip-weather-unsigned.aab unsigned/app-release.aab
             fi
           fi
       - uses: actions/upload-artifact@v6
         if: env.PREVIEW == 'true'
         with:
           name: trip-weather-preview
-          path: apps/mobile/android/app/build/outputs/apk/release/app-release.apk
+          path: result/trip-weather-preview.apk
           if-no-files-found: error
           compression-level: 0
       - uses: actions/upload-artifact@v6
         if: github.event_name != 'pull_request' && env.PREVIEW != 'true'
         with:
           name: android-unsigned
-          path: apps/mobile/android/unsigned/
+          path: unsigned/
           if-no-files-found: error
           retention-days: 1
           compression-level: 0
