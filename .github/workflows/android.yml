@@ -35,6 +35,11 @@ jobs:
       - name: Typecheck mobile and core
         run: pnpm --filter '@trip-weather/mobile...' typecheck
 
+      - name: Install Android build tools
+        if: github.event_name != 'pull_request'
+        run: |
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" \
+            'platforms;android-37.0' 'build-tools;37.0.0' 'ndk;27.1.12297006' 'cmake;3.22.1'
       - uses: actions/setup-java@v5
         if: github.event_name != 'pull_request'
         with:
@@ -46,7 +51,6 @@ jobs:
         env:
           NODE_ENV: production
         run: |
-          sdkmanager 'platforms;android-37.0' 'build-tools;37.0.0' 'ndk;27.1.12297006' 'cmake;3.22.1'
           pnpm exec expo prebuild --platform android --no-install
           cd android
           # Expo signs release builds with its debug key. Keep that only for previews.
@@ -107,7 +111,7 @@ jobs:
         with:
           name: android-unsigned
       - name: Install Android signing tools
-        run: sdkmanager 'build-tools;37.0.0'
+        run: '"$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "build-tools;37.0.0"'
       - name: Sign and verify packages
         env:
           ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
