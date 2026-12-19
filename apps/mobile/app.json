@@ -2,7 +2,7 @@
   "expo": {
     "name": "Trip Weather",
     "slug": "trip-weather",
-    "version": "0.2.1",
+    "version": "0.2.2",
     "runtimeVersion": {
       "policy": "appVersion"
     },
