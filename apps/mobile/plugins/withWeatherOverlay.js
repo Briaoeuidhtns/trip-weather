@@ -56,6 +56,65 @@ class WeatherOverlayService : Service() {
 
     @Volatile
     var isPillVisible: Boolean = false
+
+    fun hasBackgroundLocationPermission(context: Context): Boolean {
+      val fineOrCoarse =
+        ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_FINE_LOCATION) ==
+          PackageManager.PERMISSION_GRANTED ||
+          ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_COARSE_LOCATION) ==
+            PackageManager.PERMISSION_GRANTED
+      if (!fineOrCoarse) return false
+      return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+        ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_BACKGROUND_LOCATION) ==
+          PackageManager.PERMISSION_GRANTED
+      } else {
+        true
+      }
+    }
+
+    fun startOverlaySafely(
+      context: Context,
+      emoji: String,
+      headline: String,
+      subtext: String,
+      accentHex: String,
+      showPill: Boolean,
+    ): Boolean {
+      val intent = Intent(context, WeatherOverlayService::class.java).apply {
+        action = ACTION_SHOW
+        putExtra(EXTRA_EMOJI, emoji)
+        putExtra(EXTRA_HEADLINE, headline)
+        putExtra(EXTRA_SUBTEXT, subtext)
+        putExtra(EXTRA_ACCENT, accentHex)
+        putExtra(EXTRA_SHOW_PILL, showPill)
+      }
+      return try {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && hasBackgroundLocationPermission(context)) {
+          ContextCompat.startForegroundService(context, intent)
+        } else {
+          context.startService(intent)
+        }
+        true
+      } catch (_: Exception) {
+        try {
+          context.startService(intent)
+          true
+        } catch (_: Exception) {
+          false
+        }
+      }
+    }
+
+    fun hideOverlaySafely(context: Context) {
+      if (!isRunning) return
+      try {
+        val intent = Intent(context, WeatherOverlayService::class.java).apply {
+          action = ACTION_HIDE
+        }
+        context.startService(intent)
+      } catch (_: Exception) {
+      }
+    }
   }
 
   private var windowManager: WindowManager? = null
@@ -85,7 +144,7 @@ class WeatherOverlayService : Service() {
 
     val emoji = intent?.getStringExtra(EXTRA_EMOJI) ?: "☀"
     val headline = intent?.getStringExtra(EXTRA_HEADLINE) ?: "Trip Weather"
-    val subtext = intent?.getStringExtra(EXTRA_SUBTEXT) ?: "Co-Pilot active"
+    val subtext = intent?.getStringExtra(EXTRA_SUBTEXT) ?: "Live drive active"
     val accentHex = intent?.getStringExtra(EXTRA_ACCENT) ?: "#1D7FE2"
     val showPill = intent?.getBooleanExtra(EXTRA_SHOW_PILL, true) ?: true
 
@@ -132,10 +191,10 @@ class WeatherOverlayService : Service() {
       if (existing == null) {
         val channel = NotificationChannel(
           CHANNEL_ID,
-          "Trip Weather Overlay & Co-Pilot",
+          "Live route weather",
           NotificationManager.IMPORTANCE_LOW,
         ).apply {
-          description = "Live driving weather status with quick cancel button"
+          description = "Ongoing driving weather status"
           setShowBadge(false)
         }
         manager.createNotificationChannel(channel)
@@ -181,8 +240,12 @@ class WeatherOverlayService : Service() {
       .setContentTitle("$emoji $headline")
       .setContentText(subtext)
       .setColor(accentColor)
+      .setCategory(NotificationCompat.CATEGORY_NAVIGATION)
+      .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
       .setOngoing(true)
       .setOnlyAlertOnce(true)
+      .setSilent(true)
+      .setShowWhen(false)
       .setPriority(NotificationCompat.PRIORITY_LOW)
       .setContentIntent(openPendingIntent)
       .addAction(0, "Cancel", cancelPendingIntent)
@@ -430,7 +493,10 @@ class WeatherOverlayService : Service() {
     } catch (_: Exception) {
     }
     if (notifyJs) {
+      MapsAutoDetectPrefs.setDismissedForCurrentNav(this, true)
+      MapsAutoDetectPrefs.setAutoStartedSession(this, false)
       WeatherOverlayModule.emitCancelled()
+      MapsAutoDetectBridge.dispatchEvent(this, MapsAutoDetectBridge.EVENT_OVERLAY_CANCELLED)
     }
   }
 }
@@ -510,16 +576,19 @@ class WeatherOverlayModule(private val reactContext: ReactApplicationContext) :
       return
     }
     try {
-      val intent = Intent(reactContext, WeatherOverlayService::class.java).apply {
-        action = WeatherOverlayService.ACTION_SHOW
-        putExtra(WeatherOverlayService.EXTRA_EMOJI, emoji)
-        putExtra(WeatherOverlayService.EXTRA_HEADLINE, headline)
-        putExtra(WeatherOverlayService.EXTRA_SUBTEXT, subtext)
-        putExtra(WeatherOverlayService.EXTRA_ACCENT, accentHex)
-        putExtra(WeatherOverlayService.EXTRA_SHOW_PILL, showPill)
+      val started = WeatherOverlayService.startOverlaySafely(
+        reactContext,
+        emoji,
+        headline,
+        subtext,
+        accentHex,
+        showPill,
+      )
+      if (started) {
+        promise.resolve(null)
+      } else {
+        promise.reject("OVERLAY_SHOW_ERROR", "Could not start WeatherOverlayService.")
       }
-      reactContext.startService(intent)
-      promise.resolve(null)
     } catch (e: Exception) {
       promise.reject("OVERLAY_SHOW_ERROR", e.message, e)
     }
@@ -528,10 +597,7 @@ class WeatherOverlayModule(private val reactContext: ReactApplicationContext) :
   @ReactMethod
   fun hideOverlay(promise: Promise) {
     try {
-      val intent = Intent(reactContext, WeatherOverlayService::class.java).apply {
-        action = WeatherOverlayService.ACTION_HIDE
-      }
-      reactContext.startService(intent)
+      WeatherOverlayService.hideOverlaySafely(reactContext)
       promise.resolve(null)
     } catch (e: Exception) {
       promise.reject("OVERLAY_HIDE_ERROR", e.message, e)

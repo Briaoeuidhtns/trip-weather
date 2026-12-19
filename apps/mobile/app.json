@@ -11,7 +11,7 @@
       "bundleIdentifier": "com.tripweather.app",
       "infoPlist": {
         "NSLocationWhenInUseUsageDescription": "Trip Weather uses your location to fill in your starting point and track progress along your route.",
-        "NSLocationAlwaysAndWhenInUseUsageDescription": "Trip Weather tracks your route progress in the background so Co-Pilot can alert you to rain, snow, or glare ahead while you navigate in Google Maps.",
+        "NSLocationAlwaysAndWhenInUseUsageDescription": "Trip Weather tracks your route progress in the background to alert you to rain, snow, wind, or sun glare ahead while you navigate in Google Maps.",
         "UIBackgroundModes": ["location", "audio"]
       }
     },
@@ -51,7 +51,7 @@
       [
         "expo-location",
         {
-          "locationAlwaysAndWhenInUsePermission": "Allow Trip Weather Co-Pilot to monitor upcoming road weather while you navigate in Google Maps.",
+          "locationAlwaysAndWhenInUsePermission": "Allow Trip Weather to monitor upcoming road weather in the background while you navigate in Google Maps.",
           "locationWhenInUsePermission": "Allow Trip Weather to use your current location as your route starting point.",
           "isIosBackgroundLocationEnabled": true,
           "isAndroidBackgroundLocationEnabled": true,
@@ -74,7 +74,8 @@
           "androidIntentFilters": ["text/*"]
         }
       ],
-      "./plugins/withWeatherOverlay"
+      "./plugins/withWeatherOverlay",
+      "./plugins/withMapsAutoDetect"
     ],
     "experiments": {
       "typedRoutes": true

@@ -1,5 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import DateTimePicker from '@react-native-community/datetimepicker';
+import DateTimePicker, { DateTimePickerAndroid } from '@react-native-community/datetimepicker';
+import * as Dialog from '@rn-primitives/dialog';
+import * as Popover from '@rn-primitives/popover';
 import { useQuery } from '@tanstack/react-query';
 import * as Haptics from 'expo-haptics';
 import * as Linking from 'expo-linking';
@@ -9,6 +11,7 @@ import { useShareIntentContext } from 'expo-share-intent';
 import {
   ActivityIndicator,
   Alert,
+  AppState,
   Platform,
   Pressable,
   ScrollView,
@@ -22,17 +25,20 @@ import {
   ArrowUpDown,
   Bookmark,
   BookmarkCheck,
+  ChevronRight,
   Clock,
   CloudRain,
   Compass,
   ExternalLink,
   Eye,
-  Layers,
+  Info,
   LocateFixed,
   Mountain,
   Navigation,
   Radio,
+  Settings,
   Sparkles,
+  Square,
   Sun,
   Wind,
   X,
@@ -41,6 +47,7 @@ import {
   buildGoogleMapsNavUrl,
   buildRouteWeather,
   distanceFromStartMiles,
+  DRIVING_SCORE_EXPLANATION,
   evaluateRouteAtDeparture,
   FAR_FROM_START_MILES,
   formatDayTime,
@@ -60,30 +67,30 @@ import {
   type SavedTrip,
   type UnitSystem,
 } from '@trip-weather/core';
+import { DisclosureModal, type DisclosureKind } from '../src/components/DisclosureModal';
+import { DriveSettingsDialog } from '../src/components/DriveSettingsDialog';
 import { LivingSkyRibbon } from '../src/components/LivingSkyRibbon';
+import { MapsAutoDetectCard } from '../src/components/MapsAutoDetectCard';
 import { RouteMap } from '../src/components/RouteMap';
 import { WeatherGlyph } from '../src/components/WeatherGlyph';
 import { WeatherSparkChart } from '../src/components/WeatherSparkChart';
 import { WindshieldCompass } from '../src/components/WindshieldCompass';
 import { createThemedStyles } from '../src/theme';
-import { startCopilotSession } from '../src/services/copilotTask';
 import {
-  buildOverlayPayload,
-  canDrawOverlays,
-  hideWeatherOverlay,
-  isOverlaySupported,
-  isOverlayVisible,
-  requestOverlayPermission,
-  showWeatherOverlay,
-  subscribeOverlayCancelled,
-} from '../src/services/overlay';
+  startCopilotSession,
+  stopCopilotSession,
+  subscribeCopilotSession,
+} from '../src/services/copilotTask';
 import {
+  loadCopilotState,
+  loadDrivePreferences,
   loadLastRouteBase,
   loadSavedTrips,
   loadUnits,
   saveLastRouteBase,
   saveTripsList,
   saveUnits,
+  type PersistedCopilotState,
 } from '../src/services/storage';
 
 const SAMPLE_DRIVES = [
@@ -121,7 +128,10 @@ export default function HomeScreen() {
   const [activeAutocomplete, setActiveAutocomplete] = useState<'from' | 'to' | null>(null);
   const [suggestions, setSuggestions] = useState<GeocodeResult[]>([]);
   const [isSearchingLocations, setIsSearchingLocations] = useState(false);
-  const [overlayOn, setOverlayOn] = useState(false);
+  const [activeSession, setActiveSession] = useState<PersistedCopilotState | null>(null);
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [disclosureKind, setDisclosureKind] = useState<DisclosureKind | null>(null);
+  const pendingDisclosureActionRef = React.useRef<(() => Promise<void>) | null>(null);
   const hasUserEditedFromRef = React.useRef(false);
 
   async function resolveCurrentLocation(promptPermission: boolean): Promise<{
@@ -164,16 +174,18 @@ export default function HomeScreen() {
     }
   }
 
-  // Restore saved preferences, offline last trip, and default `From` to current GPS location
+  // Restore saved preferences, offline last trip, active Live Drive state, and default `From` to current GPS
   useEffect(() => {
     void (async () => {
-      const [storedUnits, storedTrips, cachedBase] = await Promise.all([
+      const [storedUnits, storedTrips, cachedBase, sessionState] = await Promise.all([
         loadUnits(),
         loadSavedTrips(),
         loadLastRouteBase(),
+        loadCopilotState(),
       ]);
       setUnits(storedUnits);
       setSavedTrips(storedTrips);
+      setActiveSession(sessionState);
       if (cachedBase) {
         setOfflineBase(cachedBase);
       }
@@ -186,10 +198,28 @@ export default function HomeScreen() {
       }
     })();
 
-    const unsubCancelled = subscribeOverlayCancelled(() => {
-      setOverlayOn(false);
+    const syncLiveState = () => {
+      void Promise.all([loadLastRouteBase(), loadCopilotState()]).then(([nextBase, nextSession]) => {
+        if (nextBase) setOfflineBase(nextBase);
+        setActiveSession(nextSession);
+      });
+    };
+
+    const unsubSession = subscribeCopilotSession((nextState) => {
+      setActiveSession(nextState);
+      void loadLastRouteBase().then((nextBase) => {
+        if (nextBase) setOfflineBase(nextBase);
+      });
     });
-    return () => unsubCancelled();
+    const appSub = AppState.addEventListener('change', (nextState) => {
+      if (nextState === 'active') {
+        syncLiveState();
+      }
+    });
+    return () => {
+      unsubSession();
+      appSub.remove();
+    };
   }, []);
 
   // Handle Google Maps Share Sheet imports (maps.app.goo.gl & full Google Maps URLs)
@@ -411,6 +441,13 @@ export default function HomeScreen() {
     void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
   }
 
+  async function handleRemoveSavedTrip(tripId: string) {
+    const next = savedTrips.filter((t) => t.id !== tripId);
+    setSavedTrips(next);
+    await saveTripsList(next);
+    void Haptics.selectionAsync();
+  }
+
   async function confirmStartProximityAndRun(proceed: () => Promise<void>) {
     if (!activeRoute) return;
 
@@ -441,17 +478,34 @@ export default function HomeScreen() {
     await proceed();
   }
 
-  async function launchGoogleMaps(withCopilot: boolean) {
+  async function confirmBgLocationDisclosureAndRun(proceed: () => Promise<void>) {
+    const bg = await Location.getBackgroundPermissionsAsync().catch(() => ({
+      status: 'undetermined' as const,
+    }));
+    if (bg.status === 'granted') {
+      await proceed();
+      return;
+    }
+    pendingDisclosureActionRef.current = proceed;
+    setDisclosureKind('background-location');
+  }
+
+  async function launchGoogleMaps(withLiveDrive: boolean) {
     if (!activeRoute) return;
     const navUrl = buildGoogleMapsNavUrl(activeRoute, { startNavigation: true });
 
-    if (withCopilot) {
+    if (withLiveDrive) {
       try {
-        await startCopilotSession(activeRoute, { voiceEnabled: true, units });
+        const prefs = await loadDrivePreferences();
+        await startCopilotSession(activeRoute, {
+          voiceEnabled: prefs.voiceEnabled,
+          overlayEnabled: prefs.overlayEnabled,
+          units,
+        });
         void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
       } catch (err) {
-        const message = err instanceof Error ? err.message : 'Could not start Co-Pilot.';
-        Alert.alert('Co-Pilot setup', message);
+        const message = err instanceof Error ? err.message : 'Could not start live drive tracking.';
+        Alert.alert('Live Drive setup', message);
         return;
       }
     }
@@ -463,56 +517,93 @@ export default function HomeScreen() {
       Alert.alert('Google Maps unavailable', 'Could not open Google Maps on this device.');
     }
 
-    if (withCopilot) {
+    if (withLiveDrive) {
       router.push('/copilot');
     }
   }
 
-  function handleOpenGoogleMaps(withCopilot: boolean) {
-    void confirmStartProximityAndRun(() => launchGoogleMaps(withCopilot));
-  }
-
-  function handleOpenCopilotHudOnly() {
-    if (!activeRoute) return;
+  function handleOpenGoogleMaps(withLiveDrive: boolean) {
     void confirmStartProximityAndRun(async () => {
-      try {
-        await startCopilotSession(activeRoute, { voiceEnabled: true, units });
-        router.push('/copilot');
-      } catch (err) {
-        Alert.alert('Co-Pilot setup', err instanceof Error ? err.message : 'Could not start Co-Pilot.');
+      if (withLiveDrive) {
+        await confirmBgLocationDisclosureAndRun(() => launchGoogleMaps(true));
+      } else {
+        await launchGoogleMaps(false);
       }
     });
   }
 
-  async function handleToggleOverlayQuick() {
-    if (!activeRoute || !selectedPoint) return;
-
-    const currentlyVisible = await isOverlayVisible();
-    if (currentlyVisible) {
-      await hideWeatherOverlay();
-      setOverlayOn(false);
-      void Haptics.selectionAsync();
-      return;
-    }
-
-    const allowed = await canDrawOverlays();
-    if (!allowed) {
-      Alert.alert(
-        'Allow floating overlay',
-        'Enable "Display over other apps" for Trip Weather so the mini weather pill can float over Google Maps.',
-        [
-          { text: 'Open Settings', onPress: () => void requestOverlayPermission() },
-          { text: 'Cancel', style: 'cancel' },
-        ],
-      );
-      return;
-    }
-
-    const shown = await showWeatherOverlay(
-      buildOverlayPayload(selectedPoint, [], units),
+  function handleOpenLiveDriveOnly() {
+    if (!activeRoute) return;
+    void confirmStartProximityAndRun(() =>
+      confirmBgLocationDisclosureAndRun(async () => {
+        try {
+          const prefs = await loadDrivePreferences();
+          await startCopilotSession(activeRoute, {
+            voiceEnabled: prefs.voiceEnabled,
+            overlayEnabled: prefs.overlayEnabled,
+            units,
+          });
+          router.push('/copilot');
+        } catch (err) {
+          Alert.alert(
+            'Live Drive setup',
+            err instanceof Error ? err.message : 'Could not start live drive tracking.',
+          );
+        }
+      }),
     );
-    setOverlayOn(shown);
-    void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+  }
+
+  function openDeparturePicker() {
+    if (Platform.OS === 'android') {
+      DateTimePickerAndroid.open({
+        value: departAt,
+        mode: 'date',
+        onChange: (dateEvent, pickedDate) => {
+          if (dateEvent.type !== 'set' || !pickedDate) return;
+          const mergedDate = new Date(departAt);
+          mergedDate.setFullYear(
+            pickedDate.getFullYear(),
+            pickedDate.getMonth(),
+            pickedDate.getDate(),
+          );
+          DateTimePickerAndroid.open({
+            value: mergedDate,
+            mode: 'time',
+            onChange: (timeEvent, pickedTime) => {
+              if (timeEvent.type !== 'set' || !pickedTime) {
+                setDepartAt(mergedDate);
+                return;
+              }
+              const finalDate = new Date(mergedDate);
+              finalDate.setHours(pickedTime.getHours(), pickedTime.getMinutes(), 0, 0);
+              setDepartAt(finalDate);
+              void Haptics.selectionAsync();
+            },
+          });
+        },
+      });
+      return;
+    }
+    setShowDatePicker(true);
+  }
+
+  function handleCommitPreviewDeparture() {
+    if (!activeRoute) return;
+    const committed = new Date(activeRoute.departAt);
+    setDepartAt(committed);
+    setPreviewOffsetHours(0);
+    setSubmitted((prev) =>
+      prev
+        ? { ...prev, departAtMs: committed.getTime() }
+        : {
+            from: from.trim() || activeRoute.fromLabel,
+            to: to.trim() || activeRoute.toLabel,
+            waypoints,
+            departAtMs: committed.getTime(),
+          },
+    );
+    void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
   }
 
   function applyQuickDepart(preset: 'now' | '+2h' | 'tomorrow8am') {
@@ -545,10 +636,59 @@ export default function HomeScreen() {
             </View>
           </View>
 
-          <Pressable style={styles.unitBtn} onPress={() => void handleToggleUnits()}>
-            <Text style={styles.unitBtnText}>{units === 'imperial' ? '°F / mi' : '°C / km'}</Text>
-          </Pressable>
+          <View style={styles.topbarActions}>
+            <Pressable style={styles.unitBtn} onPress={() => void handleToggleUnits()}>
+              <Text style={styles.unitBtnText}>{units === 'imperial' ? '°F / mi' : '°C / km'}</Text>
+            </Pressable>
+            <Pressable
+              style={styles.settingsBtn}
+              onPress={() => {
+                setSettingsOpen(true);
+                void Haptics.selectionAsync();
+              }}
+              accessibilityRole="button"
+              accessibilityLabel="Drive and alert settings"
+            >
+              <Settings size={16} color={colors.text} />
+            </Pressable>
+          </View>
         </View>
+
+        {/* Active Live Drive Banner */}
+        {activeSession?.active ? (
+          <View style={styles.liveBanner}>
+            <Pressable
+              style={styles.liveBannerMain}
+              onPress={() => router.push('/copilot')}
+            >
+              <Radio size={17} color={colors.successText} />
+              <View style={styles.liveBannerCopy}>
+                <Text style={styles.liveBannerTitle}>
+                  {activeSession.mode === 'free-drive' ? 'Free-Drive active' : 'Live Drive active'}
+                </Text>
+                <Text style={styles.liveBannerSub} numberOfLines={1}>
+                  {activeSession.detectedDestination ||
+                    offlineBase?.toLabel ||
+                    'Tap to open live weather screen'}
+                </Text>
+              </View>
+              <Text style={styles.liveBannerOpen}>Open</Text>
+              <ChevronRight size={15} color={colors.successText} />
+            </Pressable>
+
+            <Pressable
+              style={styles.liveBannerStop}
+              onPress={() => {
+                void Haptics.selectionAsync();
+                void stopCopilotSession();
+              }}
+              accessibilityRole="button"
+              accessibilityLabel="Stop Live Drive"
+            >
+              <Square size={12} color={colors.dangerText} />
+            </Pressable>
+          </View>
+        ) : null}
 
         {/* Planner Card */}
         <View style={styles.card}>
@@ -699,9 +839,29 @@ export default function HomeScreen() {
             </View>
           ) : null}
 
+          {/* Imported multi-stop waypoints */}
+          {waypoints.length > 0 ? (
+            <View style={styles.waypointsBar}>
+              <Text style={styles.waypointsText} numberOfLines={1}>
+                Via {waypoints.join(' · ')}
+              </Text>
+              <Pressable
+                style={styles.waypointsClear}
+                onPress={() => {
+                  setWaypoints([]);
+                  void Haptics.selectionAsync();
+                }}
+                hitSlop={8}
+                accessibilityLabel="Clear intermediate stops"
+              >
+                <X size={14} color={colors.muted} />
+              </Pressable>
+            </View>
+          ) : null}
+
           {/* Departure Time + Quick Presets */}
           <View style={styles.departRow}>
-            <Pressable style={styles.departPill} onPress={() => setShowDatePicker(true)}>
+            <Pressable style={styles.departPill} onPress={openDeparturePicker}>
               <Clock size={15} color={colors.accent} />
               <Text style={styles.departText}>Leave {formatDayTime(departAt)}</Text>
             </Pressable>
@@ -713,23 +873,10 @@ export default function HomeScreen() {
                 <Text style={styles.quickChipText}>+2h</Text>
               </Pressable>
               <Pressable style={styles.quickChip} onPress={() => applyQuickDepart('tomorrow8am')}>
-                <Text style={styles.quickChipText}>Tmrw 8a</Text>
+                <Text style={styles.quickChipText}>Tmrw 8 AM</Text>
               </Pressable>
             </View>
           </View>
-
-          {showDatePicker ? (
-            <DateTimePicker
-              value={departAt}
-              mode="datetime"
-              display={Platform.OS === 'ios' ? 'spinner' : 'default'}
-              themeVariant={isDark ? 'dark' : 'light'}
-              onChange={(_, selectedDate) => {
-                setShowDatePicker(Platform.OS === 'ios');
-                if (selectedDate) setDepartAt(selectedDate);
-              }}
-            />
-          ) : null}
 
           <Pressable
             style={[styles.primaryBtn, routeQuery.isFetching && styles.primaryBtnDisabled]}
@@ -744,18 +891,30 @@ export default function HomeScreen() {
           </Pressable>
         </View>
 
+        {/* Android Google Maps auto-detect setup & live status */}
+        <MapsAutoDetectCard />
+
         {/* Saved trips strip */}
         {savedTrips.length > 0 ? (
           <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.savedStrip}>
             {savedTrips.map((trip) => (
-              <Pressable
-                key={trip.id}
-                style={styles.savedChip}
-                onPress={() => planTrip(trip.from, trip.to, new Date())}
-              >
-                <BookmarkCheck size={13} color={colors.accent} />
-                <Text style={styles.savedChipText}>{trip.name}</Text>
-              </Pressable>
+              <View key={trip.id} style={styles.savedChip}>
+                <Pressable
+                  style={styles.savedChipMain}
+                  onPress={() => planTrip(trip.from, trip.to, new Date())}
+                >
+                  <BookmarkCheck size={13} color={colors.accent} />
+                  <Text style={styles.savedChipText}>{trip.name}</Text>
+                </Pressable>
+                <Pressable
+                  style={styles.savedChipDelete}
+                  onPress={() => void handleRemoveSavedTrip(trip.id)}
+                  hitSlop={6}
+                  accessibilityLabel={`Remove saved trip ${trip.name}`}
+                >
+                  <X size={12} color={colors.muted} />
+                </Pressable>
+              </View>
             ))}
           </ScrollView>
         ) : null}
@@ -813,66 +972,71 @@ export default function HomeScreen() {
               </Pressable>
             </View>
 
-            {/* Google Maps Handoff + Co-Pilot Action Bar */}
+            {/* Google Maps Handoff + Live Drive Action Bar */}
             <View style={styles.actionRow}>
               <Pressable style={styles.copilotCta} onPress={() => void handleOpenGoogleMaps(true)}>
                 <Navigation size={16} color="#FFFFFF" />
-                <Text style={styles.copilotCtaText}>Maps + Co-Pilot</Text>
+                <Text style={styles.copilotCtaText}>Drive + Maps</Text>
               </Pressable>
 
-              {isOverlaySupported() ? (
-                <Pressable
-                  style={[styles.secondaryBtn, overlayOn && styles.secondaryBtnActive]}
-                  onPress={() => void handleToggleOverlayQuick()}
-                >
-                  <Layers size={15} color={overlayOn ? colors.accent : colors.text} />
-                  <Text style={[styles.secondaryBtnText, overlayOn && styles.secondaryBtnTextActive]}>
-                    Pill
-                  </Text>
-                </Pressable>
-              ) : null}
+              <Pressable style={styles.secondaryBtn} onPress={() => void handleOpenLiveDriveOnly()}>
+                <Radio size={15} color={colors.accent} />
+                <Text style={styles.secondaryBtnText}>Live</Text>
+              </Pressable>
 
               <Pressable style={styles.secondaryBtn} onPress={() => void handleOpenGoogleMaps(false)}>
                 <ExternalLink size={15} color={colors.text} />
                 <Text style={styles.secondaryBtnText}>Maps</Text>
               </Pressable>
-
-              <Pressable style={styles.secondaryBtn} onPress={() => void handleOpenCopilotHudOnly()}>
-                <Radio size={15} color={colors.accent} />
-                <Text style={styles.secondaryBtnText}>HUD</Text>
-              </Pressable>
             </View>
 
             {/* Plain-English Callouts */}
             <View style={styles.calloutsList}>
-              {activeRoute.callouts.map((c) => (
-                <Pressable
-                  key={c.id}
-                  style={[
-                    styles.calloutCard,
-                    c.severity === 'good' && styles.calloutGood,
-                    c.severity === 'info' && styles.calloutInfo,
-                    c.severity === 'caution' && styles.calloutCaution,
-                    c.severity === 'alert' && styles.calloutAlert,
-                  ]}
-                  onPress={() => {
-                    if (typeof c.pointIndex === 'number') setSelectedIndex(c.pointIndex);
-                    else if (typeof c.recommendedOffsetHours === 'number') {
-                      setPreviewOffsetHours(c.recommendedOffsetHours);
-                    }
-                    void Haptics.selectionAsync();
-                  }}
-                >
-                  <View style={styles.calloutTitleRow}>
-                    {c.kind === 'timing' ? <Sparkles size={14} color={colors.successText} /> : null}
-                    {c.kind === 'rain' ? <CloudRain size={14} color={colors.rain} /> : null}
-                    {c.kind === 'glare' ? <Sun size={14} color={colors.warningText} /> : null}
-                    {c.kind === 'wind' ? <Wind size={14} color={colors.infoText} /> : null}
-                    <Text style={styles.calloutTitle}>{c.title}</Text>
-                  </View>
-                  <Text style={styles.calloutDetail}>{c.detail}</Text>
-                </Pressable>
-              ))}
+              {activeRoute.callouts.map((c) => {
+                const isInteractive =
+                  typeof c.pointIndex === 'number' || typeof c.recommendedOffsetHours === 'number';
+                const actionHint =
+                  typeof c.pointIndex === 'number'
+                    ? 'View'
+                    : typeof c.recommendedOffsetHours === 'number'
+                      ? 'Preview'
+                      : null;
+                return (
+                  <Pressable
+                    key={c.id}
+                    disabled={!isInteractive}
+                    style={[
+                      styles.calloutCard,
+                      c.severity === 'good' && styles.calloutGood,
+                      c.severity === 'info' && styles.calloutInfo,
+                      c.severity === 'caution' && styles.calloutCaution,
+                      c.severity === 'alert' && styles.calloutAlert,
+                    ]}
+                    onPress={() => {
+                      if (typeof c.pointIndex === 'number') setSelectedIndex(c.pointIndex);
+                      else if (typeof c.recommendedOffsetHours === 'number') {
+                        setPreviewOffsetHours(c.recommendedOffsetHours);
+                      }
+                      void Haptics.selectionAsync();
+                    }}
+                  >
+                    <View style={styles.calloutTitleRow}>
+                      {c.kind === 'timing' ? <Sparkles size={14} color={colors.successText} /> : null}
+                      {c.kind === 'rain' ? <CloudRain size={14} color={colors.rain} /> : null}
+                      {c.kind === 'glare' ? <Sun size={14} color={colors.warningText} /> : null}
+                      {c.kind === 'wind' ? <Wind size={14} color={colors.infoText} /> : null}
+                      <Text style={styles.calloutTitle}>{c.title}</Text>
+                      {actionHint ? (
+                        <View style={styles.calloutActionHint}>
+                          <Text style={styles.calloutActionText}>{actionHint}</Text>
+                          <ChevronRight size={13} color={colors.muted} />
+                        </View>
+                      ) : null}
+                    </View>
+                    <Text style={styles.calloutDetail}>{c.detail}</Text>
+                  </Pressable>
+                );
+              })}
             </View>
 
             {/* The Living Sky Ribbon */}
@@ -886,7 +1050,44 @@ export default function HomeScreen() {
             {/* Best Time to Leave Strip */}
             {activeRoute.departureOptions.length > 1 ? (
               <View style={styles.card}>
-                <Text style={styles.sectionTitle}>Compare departure times</Text>
+                <View style={styles.sectionHeaderRow}>
+                  <Text style={styles.sectionTitle}>Compare departure times</Text>
+                  <Popover.Root>
+                    <Popover.Trigger asChild>
+                      <Pressable
+                        style={styles.scoreInfoBtn}
+                        onPress={() => void Haptics.selectionAsync()}
+                        accessibilityRole="button"
+                        accessibilityLabel="What does the driving score mean?"
+                      >
+                        <Info size={13} color={colors.infoText} />
+                        <Text style={styles.scoreInfoBtnText}>Score info</Text>
+                      </Pressable>
+                    </Popover.Trigger>
+                    <Popover.Portal>
+                      <Popover.Overlay style={styles.popoverOverlay}>
+                        <Popover.Content
+                          side="bottom"
+                          align="end"
+                          sideOffset={6}
+                          avoidCollisions
+                          style={styles.popoverContent}
+                        >
+                          <View style={styles.popoverHeader}>
+                            <Text style={styles.popoverTitle}>Driving score (0–100)</Text>
+                            <Popover.Close asChild>
+                              <Pressable hitSlop={8} accessibilityLabel="Dismiss score info">
+                                <X size={14} color={colors.muted} />
+                              </Pressable>
+                            </Popover.Close>
+                          </View>
+                          <Text style={styles.popoverBody}>{DRIVING_SCORE_EXPLANATION}</Text>
+                        </Popover.Content>
+                      </Popover.Overlay>
+                    </Popover.Portal>
+                  </Popover.Root>
+                </View>
+
                 <ScrollView
                   horizontal
                   showsHorizontalScrollIndicator={false}
@@ -909,7 +1110,9 @@ export default function HomeScreen() {
                             <View style={styles.bestBadge}>
                               <Text style={styles.bestBadgeText}>Best</Text>
                             </View>
-                          ) : null}
+                          ) : (
+                            <Text style={styles.timingScore}>{opt.score}/100</Text>
+                          )}
                         </View>
                         <View style={styles.timingMid}>
                           <WeatherGlyph kind={opt.dominantKind} isDay size={22} />
@@ -919,10 +1122,25 @@ export default function HomeScreen() {
                           {opt.peakPrecip}% rain · {formatTemp(opt.minTemp, units, false)}–
                           {formatTemp(opt.maxTemp, units, false)}
                         </Text>
+                        {opt.isRecommended ? (
+                          <Text style={styles.timingScoreBest}>Score {opt.score}/100</Text>
+                        ) : null}
                       </Pressable>
                     );
                   })}
                 </ScrollView>
+
+                {previewOffsetHours !== 0 ? (
+                  <Pressable
+                    style={styles.commitDepartBtn}
+                    onPress={handleCommitPreviewDeparture}
+                  >
+                    <Clock size={14} color="#FFFFFF" />
+                    <Text style={styles.commitDepartText}>
+                      Use {formatTime(activeRoute.departAt)} departure
+                    </Text>
+                  </Pressable>
+                ) : null}
               </View>
             ) : null}
 
@@ -951,12 +1169,12 @@ export default function HomeScreen() {
                 </View>
                 <View style={styles.statTile}>
                   <Mountain size={14} color={colors.secondary} />
-                  <Text style={styles.statLabel}>Elev</Text>
+                  <Text style={styles.statLabel}>Elevation</Text>
                   <Text style={styles.statVal}>{formatElevation(selectedPoint.elevationFeet, units)}</Text>
                 </View>
                 <View style={styles.statTile}>
                   <Eye size={14} color={colors.secondary} />
-                  <Text style={styles.statLabel}>Vis</Text>
+                  <Text style={styles.statLabel}>Visibility</Text>
                   <Text style={styles.statVal}>{formatVisibility(selectedPoint.visibilityMeters, units)}</Text>
                 </View>
                 <View style={styles.statTile}>
@@ -984,6 +1202,50 @@ export default function HomeScreen() {
           </View>
         ) : null}
       </ScrollView>
+
+      <DriveSettingsDialog open={settingsOpen} onOpenChange={setSettingsOpen} />
+
+      {Platform.OS === 'ios' ? (
+        <Dialog.Root open={showDatePicker} onOpenChange={setShowDatePicker}>
+          <Dialog.Portal>
+            <Dialog.Overlay style={styles.dialogBackdrop}>
+              <Dialog.Content style={styles.dateDialogSheet}>
+                <View style={styles.dateDialogHeader}>
+                  <Dialog.Title style={styles.dateDialogTitle}>Departure time</Dialog.Title>
+                  <Dialog.Close asChild>
+                    <Pressable style={styles.dateDialogDoneBtn}>
+                      <Text style={styles.dateDialogDoneText}>Done</Text>
+                    </Pressable>
+                  </Dialog.Close>
+                </View>
+                <DateTimePicker
+                  value={departAt}
+                  mode="datetime"
+                  display="spinner"
+                  themeVariant={isDark ? 'dark' : 'light'}
+                  onChange={(_, selectedDate) => {
+                    if (selectedDate) setDepartAt(selectedDate);
+                  }}
+                />
+              </Dialog.Content>
+            </Dialog.Overlay>
+          </Dialog.Portal>
+        </Dialog.Root>
+      ) : null}
+
+      <DisclosureModal
+        kind={disclosureKind}
+        onCancel={() => {
+          pendingDisclosureActionRef.current = null;
+          setDisclosureKind(null);
+        }}
+        onConfirm={() => {
+          const action = pendingDisclosureActionRef.current;
+          pendingDisclosureActionRef.current = null;
+          setDisclosureKind(null);
+          if (action) void action();
+        }}
+      />
     </SafeAreaView>
   );
 }
@@ -1025,6 +1287,11 @@ const useStyles = createThemedStyles((colors) => StyleSheet.create({
     fontSize: 12,
     color: colors.secondary,
   },
+  topbarActions: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
   unitBtn: {
     backgroundColor: colors.surface,
     borderWidth: 1,
@@ -1037,6 +1304,82 @@ const useStyles = createThemedStyles((colors) => StyleSheet.create({
     fontSize: 12,
     fontWeight: '800',
     color: colors.text,
+  },
+  settingsBtn: {
+    width: 34,
+    height: 34,
+    borderRadius: 10,
+    backgroundColor: colors.surface,
+    borderWidth: 1,
+    borderColor: colors.border,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  liveBanner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    backgroundColor: colors.success,
+    borderWidth: 1,
+    borderColor: colors.successBorder,
+    borderRadius: 16,
+    paddingVertical: 10,
+    paddingLeft: 12,
+    paddingRight: 10,
+  },
+  liveBannerMain: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  liveBannerCopy: {
+    flex: 1,
+  },
+  liveBannerTitle: {
+    fontSize: 13,
+    fontWeight: '800',
+    color: colors.successText,
+  },
+  liveBannerSub: {
+    fontSize: 11.5,
+    color: colors.successText,
+  },
+  liveBannerOpen: {
+    fontSize: 12,
+    fontWeight: '800',
+    color: colors.successText,
+  },
+  liveBannerStop: {
+    width: 32,
+    height: 32,
+    borderRadius: 10,
+    backgroundColor: colors.danger,
+    borderWidth: 1,
+    borderColor: colors.dangerBorder,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  waypointsBar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 8,
+    backgroundColor: colors.inset,
+    borderWidth: 1,
+    borderColor: colors.border,
+    borderRadius: 10,
+    paddingHorizontal: 10,
+    paddingVertical: 7,
+  },
+  waypointsText: {
+    flex: 1,
+    fontSize: 12,
+    fontWeight: '600',
+    color: colors.secondary,
+  },
+  waypointsClear: {
+    padding: 2,
   },
   card: {
     backgroundColor: colors.surface,
@@ -1171,18 +1514,27 @@ const useStyles = createThemedStyles((colors) => StyleSheet.create({
   savedChip: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 6,
     backgroundColor: colors.surface,
     borderWidth: 1,
     borderColor: colors.border,
-    paddingHorizontal: 12,
-    paddingVertical: 8,
+    paddingLeft: 12,
+    paddingRight: 8,
+    paddingVertical: 7,
     borderRadius: 999,
+    gap: 6,
+  },
+  savedChipMain: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
   },
   savedChipText: {
     fontSize: 13,
     fontWeight: '700',
     color: colors.text,
+  },
+  savedChipDelete: {
+    padding: 2,
   },
   noticeBanner: {
     backgroundColor: colors.success,
@@ -1356,25 +1708,151 @@ const useStyles = createThemedStyles((colors) => StyleSheet.create({
     marginBottom: 3,
   },
   calloutTitle: {
+    flex: 1,
     fontSize: 14,
     fontWeight: '800',
     color: colors.text,
+  },
+  calloutActionHint: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 2,
+  },
+  calloutActionText: {
+    fontSize: 11,
+    fontWeight: '700',
+    color: colors.muted,
   },
   calloutDetail: {
     fontSize: 12,
     color: colors.secondary,
     lineHeight: 17,
   },
+  sectionHeaderRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 8,
+  },
   sectionTitle: {
     fontSize: 15,
     fontWeight: '800',
     color: colors.text,
   },
+  scoreInfoBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+    borderRadius: 999,
+    backgroundColor: colors.raised,
+    borderWidth: 1,
+    borderColor: colors.infoBorder,
+  },
+  scoreInfoBtnText: {
+    fontSize: 11,
+    fontWeight: '700',
+    color: colors.infoText,
+  },
+  popoverOverlay: {
+    position: 'absolute',
+    top: 0,
+    right: 0,
+    bottom: 0,
+    left: 0,
+    zIndex: 90,
+  },
+  popoverContent: {
+    width: 286,
+    padding: 13,
+    borderRadius: 14,
+    backgroundColor: colors.surface,
+    borderWidth: 1,
+    borderColor: colors.fieldBorder,
+    shadowColor: '#0F1E2E',
+    shadowOpacity: 0.18,
+    shadowRadius: 14,
+    shadowOffset: { width: 0, height: 6 },
+    elevation: 8,
+    gap: 6,
+  },
+  popoverHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+  },
+  popoverTitle: {
+    fontSize: 13,
+    fontWeight: '800',
+    color: colors.text,
+  },
+  popoverBody: {
+    fontSize: 12,
+    lineHeight: 17,
+    color: colors.secondary,
+  },
+  commitDepartBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    height: 40,
+    borderRadius: 11,
+    backgroundColor: '#1D7FE2',
+  },
+  commitDepartText: {
+    color: '#FFFFFF',
+    fontSize: 13,
+    fontWeight: '800',
+  },
+  dialogBackdrop: {
+    position: 'absolute',
+    top: 0,
+    right: 0,
+    bottom: 0,
+    left: 0,
+    backgroundColor: 'rgba(10, 18, 30, 0.58)',
+    justifyContent: 'center',
+    padding: 20,
+    zIndex: 100,
+  },
+  dateDialogSheet: {
+    backgroundColor: colors.surface,
+    borderRadius: 20,
+    padding: 16,
+    borderWidth: 1,
+    borderColor: colors.border,
+    gap: 8,
+  },
+  dateDialogHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+  },
+  dateDialogTitle: {
+    fontSize: 16,
+    fontWeight: '800',
+    color: colors.text,
+  },
+  dateDialogDoneBtn: {
+    backgroundColor: colors.raised,
+    borderWidth: 1,
+    borderColor: colors.infoBorder,
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+    borderRadius: 9,
+  },
+  dateDialogDoneText: {
+    fontSize: 13,
+    fontWeight: '800',
+    color: colors.infoText,
+  },
   timingRow: {
     gap: 8,
   },
   timingPill: {
-    width: 126,
+    width: 132,
     padding: 10,
     borderRadius: 14,
     backgroundColor: colors.inset,
@@ -1395,6 +1873,16 @@ const useStyles = createThemedStyles((colors) => StyleSheet.create({
     fontSize: 11,
     fontWeight: '700',
     color: colors.secondary,
+  },
+  timingScore: {
+    fontSize: 10,
+    fontWeight: '700',
+    color: colors.muted,
+  },
+  timingScoreBest: {
+    fontSize: 10,
+    fontWeight: '800',
+    color: colors.successText,
   },
   bestBadge: {
     backgroundColor: colors.successBadge,

@@ -110,7 +110,7 @@ export function RouteMap({
     <View style={styles.card}>
       <View style={styles.header}>
         <View>
-          <Text style={styles.title}>Route corridor</Text>
+          <Text style={styles.title}>Route map</Text>
           <Text style={styles.sub}>
             {selected.label} · {formatTime(selected.eta)} · {formatTemp(selected.temperature, units)}
           </Text>

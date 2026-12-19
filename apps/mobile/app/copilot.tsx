@@ -2,8 +2,19 @@ import React, { useEffect, useState } from 'react';
 import * as Linking from 'expo-linking';
 import * as Location from 'expo-location';
 import { useRouter } from 'expo-router';
-import { Alert, Pressable, ScrollView, StyleSheet, Switch, Text, View } from 'react-native';
-import { AlertTriangle, ExternalLink, Layers, Radio, Square, Volume2 } from 'lucide-react-native';
+import { Pressable, ScrollView, StyleSheet, Switch, Text, View } from 'react-native';
+import {
+  AlertTriangle,
+  Check,
+  ChevronDown,
+  ChevronUp,
+  ExternalLink,
+  Layers,
+  Play,
+  Radio,
+  Square,
+  Volume2,
+} from 'lucide-react-native';
 import {
   buildGoogleMapsNavUrl,
   detectUpcomingAlerts,
@@ -12,11 +23,13 @@ import {
   formatDuration,
   formatTemp,
   locateOnRoute,
+  metersToMiles,
   type CopilotAlert,
   type CopilotProgress,
   type RouteWeather,
   type UnitSystem,
 } from '@trip-weather/core';
+import { DisclosureModal } from '../src/components/DisclosureModal';
 import { WeatherGlyph } from '../src/components/WeatherGlyph';
 import { WindshieldCompass } from '../src/components/WindshieldCompass';
 import { createThemedStyles } from '../src/theme';
@@ -26,6 +39,7 @@ import {
   setCopilotVoiceEnabled,
   stopCopilotSession,
   subscribeCopilotProgress,
+  subscribeCopilotSession,
 } from '../src/services/copilotTask';
 import {
   buildOverlayPayload,
@@ -37,43 +51,51 @@ import {
   showWeatherOverlay,
   subscribeOverlayCancelled,
 } from '../src/services/overlay';
-import { loadCopilotState, loadLastRouteBase } from '../src/services/storage';
+import {
+  loadCopilotState,
+  loadLastRouteBase,
+  loadVoiceId,
+  saveVoiceId,
+  type CopilotMode,
+} from '../src/services/storage';
+import { getRankedEnglishVoices, previewVoice, stopSpeaking, type VoiceOption } from '../src/services/voice';
+
+const MAX_PICKER_VOICES = 24;
 
 export default function CopilotScreen() {
   const { styles, colors } = useStyles();
   const router = useRouter();
   const [route, setRoute] = useState<RouteWeather | null>(null);
   const [units, setUnits] = useState<UnitSystem>('imperial');
+  const [mode, setMode] = useState<CopilotMode>('route');
+  const [autoStarted, setAutoStarted] = useState(false);
   const [voiceEnabled, setVoiceEnabled] = useState(true);
+  const [voices, setVoices] = useState<VoiceOption[]>([]);
+  const [selectedVoiceId, setSelectedVoiceId] = useState<string | null>(null);
+  const [voicePickerOpen, setVoicePickerOpen] = useState(false);
   const [overlayVisible, setOverlayVisible] = useState(false);
+  const [showOverlayDisclosure, setShowOverlayDisclosure] = useState(false);
   const [progress, setProgress] = useState<CopilotProgress | null>(null);
   const [upcomingAlerts, setUpcomingAlerts] = useState<CopilotAlert[]>([]);
 
   useEffect(() => {
     let fgSub: Location.LocationSubscription | null = null;
     let isMounted = true;
+    let currentUnits: UnitSystem = 'imperial';
 
-    const unsubProgress = subscribeCopilotProgress((nextProgress) => {
-      if (!isMounted) return;
-      setProgress(nextProgress);
-      setUpcomingAlerts(detectUpcomingAlerts(nextProgress, new Set(), units));
-    });
-
-    const unsubCancelled = subscribeOverlayCancelled(() => {
-      if (!isMounted) return;
-      setOverlayVisible(false);
-    });
-
-    void (async () => {
+    async function syncFromStorage() {
       const [base, state, visible] = await Promise.all([
         loadLastRouteBase(),
         loadCopilotState(),
         isOverlayVisible(),
       ]);
-      if (!isMounted || !base) return;
+      if (!isMounted || !base) return null;
 
       const activeUnits = state?.units ?? 'imperial';
+      currentUnits = activeUnits;
       setUnits(activeUnits);
+      setMode(state?.mode ?? 'route');
+      setAutoStarted(Boolean(state?.autoStarted));
       setVoiceEnabled(state?.voiceEnabled ?? true);
       setOverlayVisible(visible);
 
@@ -83,6 +105,35 @@ export default function CopilotScreen() {
         activeUnits,
       );
       setRoute(evaluated);
+      return { evaluated, activeUnits };
+    }
+
+    const unsubProgress = subscribeCopilotProgress((nextProgress) => {
+      if (!isMounted) return;
+      setProgress(nextProgress);
+      setUpcomingAlerts(detectUpcomingAlerts(nextProgress, new Set(), currentUnits));
+    });
+
+    const unsubSession = subscribeCopilotSession(() => {
+      void syncFromStorage();
+    });
+
+    const unsubCancelled = subscribeOverlayCancelled(() => {
+      if (!isMounted) return;
+      setOverlayVisible(false);
+    });
+
+    void (async () => {
+      const [loaded, availableVoices, savedVoiceId] = await Promise.all([
+        syncFromStorage(),
+        getRankedEnglishVoices(true),
+        loadVoiceId(),
+      ]);
+      if (!isMounted) return;
+      setVoices(availableVoices.slice(0, MAX_PICKER_VOICES));
+      setSelectedVoiceId(savedVoiceId);
+      if (!loaded) return;
+      const { evaluated, activeUnits } = loaded;
 
       // Start foreground GPS watcher for snappy live HUD updates while screen is visible
       const perm = await Location.requestForegroundPermissionsAsync();
@@ -102,9 +153,18 @@ export default function CopilotScreen() {
         fgSub = await Location.watchPositionAsync(
           { accuracy: Location.Accuracy.Balanced, distanceInterval: 250, timeInterval: 10_000 },
           (loc) => {
+            const heading =
+              typeof loc.coords.heading === 'number' && Number.isFinite(loc.coords.heading) && loc.coords.heading >= 0
+                ? loc.coords.heading
+                : null;
+            const speedMph =
+              typeof loc.coords.speed === 'number' && Number.isFinite(loc.coords.speed) && loc.coords.speed >= 0
+                ? loc.coords.speed * 2.23694
+                : null;
             void handleLocationSample(
               { lat: loc.coords.latitude, lon: loc.coords.longitude },
               new Date(loc.timestamp || Date.now()),
+              { heading, speedMph },
             );
           },
         );
@@ -114,6 +174,7 @@ export default function CopilotScreen() {
     return () => {
       isMounted = false;
       unsubProgress();
+      unsubSession();
       unsubCancelled();
       fgSub?.remove();
     };
@@ -121,8 +182,31 @@ export default function CopilotScreen() {
 
   async function handleToggleVoice(next: boolean) {
     setVoiceEnabled(next);
+    if (!next) {
+      setVoicePickerOpen(false);
+      void stopSpeaking();
+    }
     await setCopilotVoiceEnabled(next);
   }
+
+  async function handleSelectVoice(voiceId: string | null) {
+    setSelectedVoiceId(voiceId);
+    await saveVoiceId(voiceId);
+    await previewVoice(voiceId);
+  }
+
+  async function handleTestVoice() {
+    await previewVoice(selectedVoiceId);
+  }
+
+  const autoVoice = voices[0] ?? null;
+  const activeVoice =
+    (selectedVoiceId ? voices.find((v) => v.identifier === selectedVoiceId) : null) ?? autoVoice;
+  const activeVoiceLabel = selectedVoiceId && activeVoice
+    ? `${activeVoice.displayName} (${activeVoice.subtitle})`
+    : autoVoice
+      ? `Auto · ${autoVoice.displayName}`
+      : 'System default';
 
   async function handleToggleOverlay(next: boolean) {
     if (!next) {
@@ -134,14 +218,7 @@ export default function CopilotScreen() {
 
     const allowed = await canDrawOverlays();
     if (!allowed) {
-      Alert.alert(
-        'Allow floating overlay',
-        'Grant "Display over other apps" for Trip Weather so the weather pill can float over Google Maps, then toggle this back on.',
-        [
-          { text: 'Open Settings', onPress: () => void requestOverlayPermission() },
-          { text: 'Cancel', style: 'cancel' },
-        ],
-      );
+      setShowOverlayDisclosure(true);
       return;
     }
 
@@ -177,39 +254,53 @@ export default function CopilotScreen() {
       <View style={styles.statusBanner}>
         <Radio size={18} color={colors.successText} />
         <View style={styles.statusCopy}>
-          <Text style={styles.statusTitle}>Co-Pilot Active</Text>
+          <Text style={styles.statusTitle}>
+            {mode === 'free-drive' ? 'Free-Drive Active' : 'Live Drive Active'}
+          </Text>
           <Text style={styles.statusSub}>
-            Monitors skies in the background while you navigate in Google Maps
+            {autoStarted
+              ? mode === 'free-drive'
+                ? `Auto-started with Google Maps · watching ${formatDistance(30, units)} ahead along your heading`
+                : 'Auto-started with Google Maps · stops automatically when navigation ends'
+              : 'Monitors skies in the background while you navigate in Google Maps'}
           </Text>
         </View>
       </View>
 
-      {progress?.isOffRoute ? (
+      {mode !== 'free-drive' && progress?.isOffRoute ? (
         <View style={styles.offRouteCard}>
           <AlertTriangle size={18} color={colors.warningText} />
           <Text style={styles.offRouteText}>
-            You appear off the planned corridor ({Math.round(progress.offRouteMeters / 1609.34)} mi away).
-            Re-plan if Google Maps detoured onto a new highway.
+            You appear off the planned route ({formatDistance(metersToMiles(progress.offRouteMeters), units)} away).
+            Re-plan if Google Maps took a different highway.
           </Text>
         </View>
       ) : null}
 
       {route && currentPoint ? (
         <>
-          {/* Remaining trip progress */}
+          {/* Remaining trip progress (Route mode) or live heading summary (Free-Drive) */}
           <View style={styles.card}>
             <Text style={styles.destination}>{route.toLabel}</Text>
-            <View style={styles.progressTrack}>
-              <View style={[styles.progressFill, { width: `${pctComplete}%` }]} />
-            </View>
-            <View style={styles.progressStats}>
-              <Text style={styles.statBig}>
-                {formatDistance(progress?.distanceRemainingMiles ?? route.totalMiles, units)} left
+            {mode === 'free-drive' ? (
+              <Text style={styles.clearAhead}>
+                Tracking local sky and projecting ~{formatDistance(30, units)} ahead along your live GPS heading.
               </Text>
-              <Text style={styles.statSub}>
-                ~{formatDuration(progress?.minutesRemaining ?? route.totalMinutes)} remaining
-              </Text>
-            </View>
+            ) : (
+              <>
+                <View style={styles.progressTrack}>
+                  <View style={[styles.progressFill, { width: `${pctComplete}%` }]} />
+                </View>
+                <View style={styles.progressStats}>
+                  <Text style={styles.statBig}>
+                    {formatDistance(progress?.distanceRemainingMiles ?? route.totalMiles, units)} left
+                  </Text>
+                  <Text style={styles.statSub}>
+                    ~{formatDuration(progress?.minutesRemaining ?? route.totalMinutes)} remaining
+                  </Text>
+                </View>
+              </>
+            )}
           </View>
 
           {/* Right now at your milepost */}
@@ -227,12 +318,12 @@ export default function CopilotScreen() {
             <WindshieldCompass point={currentPoint} units={units} />
           </View>
 
-          {/* Upcoming hazards 3–35 mi ahead */}
+          {/* Upcoming hazards ahead */}
           <View style={styles.card}>
-            <Text style={styles.kicker}>AHEAD OF YOU (NEXT 35 MI)</Text>
+            <Text style={styles.kicker}>AHEAD OF YOU (NEXT {formatDistance(35, units).toUpperCase()})</Text>
             {upcomingAlerts.length === 0 ? (
               <Text style={styles.clearAhead}>
-                Clear stretch ahead — no major rain, glare, wind, or freezing alerts in the next 35 miles.
+                Clear stretch ahead — no major rain, glare, wind, or freezing alerts in the next {formatDistance(35, units)}.
               </Text>
             ) : (
               upcomingAlerts.map((alert) => (
@@ -244,16 +335,96 @@ export default function CopilotScreen() {
             )}
           </View>
 
-          {/* Voice callouts toggle */}
-          <View style={styles.toggleCard}>
-            <View style={styles.toggleLeft}>
-              <Volume2 size={18} color={colors.accent} />
-              <View>
-                <Text style={styles.toggleTitle}>Hands-free spoken alerts</Text>
-                <Text style={styles.toggleSub}>Speaks weather changes over car Bluetooth</Text>
+          {/* Voice callouts toggle + voice picker */}
+          <View style={styles.voiceCard}>
+            <View style={styles.toggleRow}>
+              <View style={styles.toggleLeft}>
+                <Volume2 size={18} color={colors.accent} />
+                <View style={styles.toggleCopy}>
+                  <Text style={styles.toggleTitle}>Spoken weather alerts</Text>
+                  <Text style={styles.toggleSub}>Reads weather changes aloud (works over Bluetooth)</Text>
+                </View>
               </View>
+              <Switch
+                value={voiceEnabled}
+                onValueChange={(v) => void handleToggleVoice(v)}
+                trackColor={{ false: colors.border, true: colors.accent }}
+                thumbColor={colors.surface}
+              />
             </View>
-            <Switch value={voiceEnabled} onValueChange={(v) => void handleToggleVoice(v)} trackColor={{ false: colors.border, true: colors.accent }} thumbColor={colors.surface} />
+
+            {voiceEnabled ? (
+              <>
+                <View style={styles.voiceDivider} />
+                <View style={styles.voiceControlsRow}>
+                  <Pressable
+                    style={styles.voiceSelectorBtn}
+                    onPress={() => setVoicePickerOpen((open) => !open)}
+                  >
+                    <View style={styles.voiceSelectorCopy}>
+                      <Text style={styles.voiceLabel}>Voice</Text>
+                      <Text style={styles.voiceValue} numberOfLines={1}>
+                        {activeVoiceLabel}
+                      </Text>
+                    </View>
+                    {voicePickerOpen ? (
+                      <ChevronUp size={16} color={colors.muted} />
+                    ) : (
+                      <ChevronDown size={16} color={colors.muted} />
+                    )}
+                  </Pressable>
+
+                  <Pressable style={styles.voiceTestBtn} onPress={() => void handleTestVoice()}>
+                    <Play size={13} color={colors.accent} />
+                    <Text style={styles.voiceTestText}>Test</Text>
+                  </Pressable>
+                </View>
+
+                {voicePickerOpen ? (
+                  <View style={styles.voiceList}>
+                    <Pressable
+                      style={[
+                        styles.voiceOptionRow,
+                        selectedVoiceId === null && styles.voiceOptionRowSelected,
+                      ]}
+                      onPress={() => void handleSelectVoice(null)}
+                    >
+                      <View style={styles.voiceOptionCopy}>
+                        <Text style={styles.voiceOptionName}>Auto (Best available)</Text>
+                        <Text style={styles.voiceOptionSub}>
+                          {autoVoice
+                            ? `${autoVoice.displayName} · ${autoVoice.subtitle}`
+                            : 'Uses highest-quality device voice'}
+                        </Text>
+                      </View>
+                      {selectedVoiceId === null ? (
+                        <Check size={16} color={colors.accent} />
+                      ) : null}
+                    </Pressable>
+
+                    {voices.map((voice) => {
+                      const isSelected = selectedVoiceId === voice.identifier;
+                      return (
+                        <Pressable
+                          key={voice.identifier}
+                          style={[
+                            styles.voiceOptionRow,
+                            isSelected && styles.voiceOptionRowSelected,
+                          ]}
+                          onPress={() => void handleSelectVoice(voice.identifier)}
+                        >
+                          <View style={styles.voiceOptionCopy}>
+                            <Text style={styles.voiceOptionName}>{voice.displayName}</Text>
+                            <Text style={styles.voiceOptionSub}>{voice.subtitle}</Text>
+                          </View>
+                          {isSelected ? <Check size={16} color={colors.accent} /> : null}
+                        </Pressable>
+                      );
+                    })}
+                  </View>
+                ) : null}
+              </>
+            ) : null}
           </View>
 
           {/* Floating overlay pill toggle (Android) */}
@@ -262,8 +433,8 @@ export default function CopilotScreen() {
               <View style={styles.toggleLeft}>
                 <Layers size={18} color={colors.accent} />
                 <View>
-                  <Text style={styles.toggleTitle}>Floating pill over Maps</Text>
-                  <Text style={styles.toggleSub}>Draggable mini weather badge over other apps</Text>
+                  <Text style={styles.toggleTitle}>Floating weather pill</Text>
+                  <Text style={styles.toggleSub}>Draggable mini forecast badge over Google Maps</Text>
                 </View>
               </View>
               <Switch value={overlayVisible} onValueChange={(v) => void handleToggleOverlay(v)} trackColor={{ false: colors.border, true: colors.accent }} thumbColor={colors.surface} />
@@ -272,22 +443,33 @@ export default function CopilotScreen() {
 
           {/* Controls */}
           <View style={styles.controls}>
-            <Pressable style={styles.mapsBtn} onPress={() => void handleReturnToMaps()}>
-              <ExternalLink size={16} color="#FFFFFF" />
-              <Text style={styles.mapsBtnText}>Switch back to Google Maps</Text>
-            </Pressable>
+            {mode !== 'free-drive' ? (
+              <Pressable style={styles.mapsBtn} onPress={() => void handleReturnToMaps()}>
+                <ExternalLink size={16} color="#FFFFFF" />
+                <Text style={styles.mapsBtnText}>Switch back to Google Maps</Text>
+              </Pressable>
+            ) : null}
 
             <Pressable style={styles.stopBtn} onPress={() => void handleStop()}>
               <Square size={15} color={colors.dangerText} />
-              <Text style={styles.stopBtnText}>End Co-Pilot</Text>
+              <Text style={styles.stopBtnText}>Stop Live Drive</Text>
             </Pressable>
           </View>
         </>
       ) : (
         <View style={styles.card}>
-          <Text style={styles.clearAhead}>Plan a route on the home screen to start Co-Pilot.</Text>
+          <Text style={styles.clearAhead}>Plan a route on the home screen to start live weather alerts.</Text>
         </View>
       )}
+
+      <DisclosureModal
+        kind={showOverlayDisclosure ? 'overlay' : null}
+        onCancel={() => setShowOverlayDisclosure(false)}
+        onConfirm={() => {
+          setShowOverlayDisclosure(false);
+          void requestOverlayPermission();
+        }}
+      />
     </ScrollView>
   );
 }
@@ -428,10 +610,27 @@ const useStyles = createThemedStyles((colors) => StyleSheet.create({
     borderWidth: 1,
     borderColor: colors.border,
   },
+  voiceCard: {
+    backgroundColor: colors.surface,
+    borderRadius: 16,
+    padding: 14,
+    borderWidth: 1,
+    borderColor: colors.border,
+    gap: 12,
+  },
+  toggleRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 10,
+  },
   toggleLeft: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 10,
+    flex: 1,
+  },
+  toggleCopy: {
     flex: 1,
   },
   toggleTitle: {
@@ -441,6 +640,92 @@ const useStyles = createThemedStyles((colors) => StyleSheet.create({
   },
   toggleSub: {
     fontSize: 12,
+    color: colors.muted,
+  },
+  voiceDivider: {
+    height: 1,
+    backgroundColor: colors.border,
+  },
+  voiceControlsRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  voiceSelectorBtn: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 8,
+    backgroundColor: colors.inset,
+    borderWidth: 1,
+    borderColor: colors.border,
+    borderRadius: 12,
+    paddingHorizontal: 12,
+    paddingVertical: 9,
+  },
+  voiceSelectorCopy: {
+    flex: 1,
+    gap: 1,
+  },
+  voiceLabel: {
+    fontSize: 11,
+    fontWeight: '700',
+    color: colors.muted,
+    textTransform: 'uppercase',
+    letterSpacing: 0.4,
+  },
+  voiceValue: {
+    fontSize: 13,
+    fontWeight: '700',
+    color: colors.text,
+  },
+  voiceTestBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    backgroundColor: colors.raised,
+    borderWidth: 1,
+    borderColor: colors.infoBorder,
+    borderRadius: 12,
+    paddingHorizontal: 12,
+    paddingVertical: 11,
+  },
+  voiceTestText: {
+    fontSize: 13,
+    fontWeight: '700',
+    color: colors.accent,
+  },
+  voiceList: {
+    gap: 6,
+  },
+  voiceOptionRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 10,
+    backgroundColor: colors.inset,
+    borderWidth: 1,
+    borderColor: colors.border,
+    borderRadius: 12,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+  },
+  voiceOptionRowSelected: {
+    backgroundColor: colors.selected,
+    borderColor: colors.infoBorder,
+  },
+  voiceOptionCopy: {
+    flex: 1,
+    gap: 1,
+  },
+  voiceOptionName: {
+    fontSize: 13,
+    fontWeight: '700',
+    color: colors.text,
+  },
+  voiceOptionSub: {
+    fontSize: 11,
     color: colors.muted,
   },
   controls: {

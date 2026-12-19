@@ -1,6 +1,6 @@
 import React, { useMemo, useRef, useState } from 'react';
 import * as Haptics from 'expo-haptics';
-import { PanResponder, StyleSheet, Text, View } from 'react-native';
+import { PanResponder, Pressable, StyleSheet, Text, View } from 'react-native';
 import Svg, { Defs, LinearGradient, Rect, Stop } from 'react-native-svg';
 import {
   formatDistance,
@@ -47,8 +47,10 @@ export function LivingSkyRibbon({
   const panResponder = useMemo(
     () =>
       PanResponder.create({
-        onStartShouldSetPanResponder: () => true,
-        onMoveShouldSetPanResponder: () => true,
+        onStartShouldSetPanResponder: () => false,
+        onMoveShouldSetPanResponder: (_, gesture) =>
+          Math.abs(gesture.dx) > 6 && Math.abs(gesture.dx) > Math.abs(gesture.dy) * 1.2,
+        onPanResponderTerminationRequest: () => false,
         onPanResponderGrant: (evt) => handleTouchX(evt.nativeEvent.locationX),
         onPanResponderMove: (evt) => handleTouchX(evt.nativeEvent.locationX),
       }),
@@ -86,9 +88,10 @@ export function LivingSkyRibbon({
         </Text>
       </View>
 
-      <View
+      <Pressable
         style={styles.ribbonWrap}
         onLayout={(e) => setRibbonWidth(e.nativeEvent.layout.width)}
+        onPress={(e) => handleTouchX(e.nativeEvent.locationX)}
         {...panResponder.panHandlers}
       >
         <Svg width="100%" height={138} style={StyleSheet.absoluteFill}>
@@ -146,7 +149,7 @@ export function LivingSkyRibbon({
         <View style={[styles.needle, { left: `${selectedLeftPct}%` }]} pointerEvents="none">
           <View style={styles.needleKnob} />
         </View>
-      </View>
+      </Pressable>
 
       <View style={styles.footer}>
         <Text style={styles.tick}>Start · {formatTime(points[0].eta)}</Text>

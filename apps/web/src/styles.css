@@ -526,7 +526,11 @@ input {
   transition: transform 0.12s ease, box-shadow 0.12s ease;
 }
 
-.callout-pill:hover {
+.callout-pill:disabled {
+  cursor: default;
+}
+
+.callout-pill.is-interactive:hover {
   transform: translateY(-1px);
   box-shadow: 0 6px 18px rgba(15, 30, 46, 0.08);
 }
@@ -537,6 +541,16 @@ input {
   gap: 6px;
   font-size: 0.88rem;
   margin-bottom: 4px;
+}
+
+.callout-action-hint {
+  margin-left: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  font-size: 0.72rem;
+  font-weight: 700;
+  color: var(--ink-3);
 }
 
 .callout-pill p {
@@ -802,9 +816,78 @@ input {
 
 .timing-title {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 7px;
   color: var(--ink);
+}
+
+.score-tooltip-wrap {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+}
+
+.score-info-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 9px;
+  border-radius: 999px;
+  border: 1px solid var(--border-strong);
+  background: var(--surface-soft);
+  color: var(--sky-accent);
+  font-size: 0.74rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.score-info-btn:hover,
+.score-info-btn:focus-visible {
+  border-color: var(--sky-accent);
+}
+
+.score-tooltip-popover {
+  position: absolute;
+  top: calc(100% + 8px);
+  left: 0;
+  z-index: 40;
+  width: min(320px, 80vw);
+  padding: 10px 12px;
+  border-radius: 12px;
+  border: 1px solid var(--border-strong);
+  background: var(--surface);
+  color: var(--ink-2);
+  font-size: 0.78rem;
+  font-weight: 500;
+  line-height: 1.45;
+  box-shadow: 0 10px 28px rgba(15, 30, 46, 0.16);
+  opacity: 0;
+  visibility: hidden;
+  transform: translateY(-4px);
+  transition: opacity 0.14s ease, transform 0.14s ease, visibility 0.14s ease;
+  pointer-events: none;
+}
+
+.score-tooltip-wrap:hover .score-tooltip-popover,
+.score-tooltip-wrap:focus-within .score-tooltip-popover,
+.score-tooltip-wrap.is-open .score-tooltip-popover {
+  opacity: 1;
+  visibility: visible;
+  transform: translateY(0);
+  pointer-events: auto;
+}
+
+.timing-score {
+  font-size: 0.7rem;
+  font-weight: 700;
+  color: var(--ink-3);
+}
+
+.timing-score-best {
+  font-size: 0.72rem;
+  font-weight: 800;
+  color: #16a34a;
 }
 
 .timing-options {

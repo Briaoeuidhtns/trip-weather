@@ -1,12 +1,14 @@
 import React from 'react';
+import { PortalHost } from '@rn-primitives/portal';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { Stack } from 'expo-router';
 import { ShareIntentProvider } from 'expo-share-intent';
 import { StatusBar } from 'expo-status-bar';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { useTheme } from '../src/theme';
-// Register background GPS Co-Pilot task on app startup
+// Register background GPS Live Drive and Google Maps auto-detect tasks on app startup
 import '../src/services/copilotTask';
+import '../src/services/mapsAutoDetect';
 
 const queryClient = new QueryClient();
 
@@ -30,11 +32,12 @@ export default function RootLayout() {
             <Stack.Screen
               name="copilot"
               options={{
-                title: 'Co-Pilot HUD',
+                title: 'Live Drive',
                 presentation: 'card',
               }}
             />
           </Stack>
+          <PortalHost />
         </QueryClientProvider>
       </ShareIntentProvider>
     </SafeAreaProvider>

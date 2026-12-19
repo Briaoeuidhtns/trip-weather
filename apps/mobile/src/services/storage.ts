@@ -1,15 +1,35 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import type { CachedRouteBase, SavedTrip, UnitSystem } from '@trip-weather/core';
+import type { CachedRouteBase, Coordinate, SavedTrip, UnitSystem } from '@trip-weather/core';
 
 const KEYS = {
   LAST_ROUTE_BASE: 'tripweather.lastRouteBase.v1',
   SAVED_TRIPS: 'tripweather.savedTrips.v1',
   UNITS: 'tripweather.units.v1',
   COPILOT_STATE: 'tripweather.copilotState.v1',
+  VOICE_ID: 'tripweather.voiceId.v1',
+  DRIVE_PREFS: 'tripweather.drivePrefs.v1',
 } as const;
+
+export type DrivePreferences = {
+  voiceEnabled: boolean;
+  overlayEnabled: boolean;
+};
+
+const DEFAULT_DRIVE_PREFS: DrivePreferences = {
+  voiceEnabled: true,
+  overlayEnabled: true,
+};
+
+export type CopilotMode = 'route' | 'free-drive';
 
 export type PersistedCopilotState = {
   active: boolean;
+  mode?: CopilotMode;
+  autoStarted?: boolean;
+  detectedDestination?: string | null;
+  freeDriveHeading?: number | null;
+  freeDriveOrigin?: Coordinate | null;
+  freeDriveUpdatedAtMs?: number;
   voiceEnabled: boolean;
   overlayEnabled?: boolean;
   units: UnitSystem;
@@ -66,4 +86,35 @@ export async function loadCopilotState(): Promise<PersistedCopilotState | null> 
   } catch {
     return null;
   }
+}
+
+export async function loadVoiceId(): Promise<string | null> {
+  const raw = await AsyncStorage.getItem(KEYS.VOICE_ID);
+  return raw && raw.trim().length > 0 ? raw : null;
+}
+
+export async function saveVoiceId(voiceId: string | null): Promise<void> {
+  if (!voiceId) {
+    await AsyncStorage.removeItem(KEYS.VOICE_ID);
+    return;
+  }
+  await AsyncStorage.setItem(KEYS.VOICE_ID, voiceId);
+}
+
+export async function loadDrivePreferences(): Promise<DrivePreferences> {
+  const raw = await AsyncStorage.getItem(KEYS.DRIVE_PREFS);
+  if (!raw) return DEFAULT_DRIVE_PREFS;
+  try {
+    const parsed = JSON.parse(raw) as Partial<DrivePreferences>;
+    return {
+      voiceEnabled: parsed.voiceEnabled ?? DEFAULT_DRIVE_PREFS.voiceEnabled,
+      overlayEnabled: parsed.overlayEnabled ?? DEFAULT_DRIVE_PREFS.overlayEnabled,
+    };
+  } catch {
+    return DEFAULT_DRIVE_PREFS;
+  }
+}
+
+export async function saveDrivePreferences(prefs: DrivePreferences): Promise<void> {
+  await AsyncStorage.setItem(KEYS.DRIVE_PREFS, JSON.stringify(prefs));
 }

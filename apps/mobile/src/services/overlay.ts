@@ -116,13 +116,14 @@ export function buildOverlayPayload(
 ): OverlayPayload {
   const topAlert = upcomingAlerts[0];
   const tempText = formatTemp(point.temperature, units);
-  const glarePart =
-    point.isDay && point.glareRisk >= 30
-      ? `Glare ${point.glareRisk}%`
-      : point.isDay
-        ? `Sun: ${point.sunDirection}`
-        : 'Night';
-  const windPart = `Gusts ${formatSpeed(point.windGusts, units)}`;
+  const notableParts: string[] = [];
+
+  if (point.isDay && point.glareRisk >= 40) {
+    notableParts.push(`Glare ${point.glareRisk}%`);
+  }
+  if (point.windGusts >= 20) {
+    notableParts.push(`Gusts ${formatSpeed(point.windGusts, units)}`);
+  }
 
   if (topAlert) {
     const accentHex =
@@ -131,19 +132,25 @@ export function buildOverlayPayload(
         : topAlert.severity === 'caution'
           ? '#D97706'
           : '#1D7FE2';
+    const alertSubParts = [`~${topAlert.minutesAhead}m ahead`, ...notableParts];
     return {
       emoji: topAlert.severity === 'alert' ? '⚠' : emojiForWeather(point.weatherKind, point.isDay),
       headline: `${tempText} · ${topAlert.title}`,
-      subtext: `In ~${topAlert.minutesAhead}m · ${glarePart} · ${windPart}`,
+      subtext: alertSubParts.join(' · '),
       accentHex,
     };
   }
 
-  const rainPart = `${point.precipitationProbability}% rain`;
+  const clearParts: string[] = [];
+  if (point.precipitationProbability >= 20) {
+    clearParts.push(`${point.precipitationProbability}% rain`);
+  }
+  clearParts.push(...notableParts);
+
   return {
     emoji: emojiForWeather(point.weatherKind, point.isDay),
     headline: `${tempText} · ${point.weatherLabel}`,
-    subtext: `${rainPart} · ${glarePart} · ${windPart}`,
+    subtext: clearParts.length > 0 ? clearParts.join(' · ') : 'Clear ahead',
     accentHex: point.skyColors[0],
   };
 }

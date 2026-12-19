@@ -1,4 +1,4 @@
-import { formatDistance, formatTemp, labelPlace } from './format';
+import { formatDistance, formatElevation, formatSpeed, formatTemp, labelPlace } from './format';
 import type {
   CachedRouteBase,
   Coordinate,
@@ -49,6 +49,9 @@ const FEET_PER_METER = 3.28084;
 const MAX_FORECAST_POINTS = 24;
 const DEPARTURE_OFFSETS_HOURS = [-2, -1, 0, 1, 2, 3, 4];
 
+export const DRIVING_SCORE_EXPLANATION =
+  'Driving score (0–100) rates overall weather comfort across your entire drive at each departure time. Higher is smoother — it factors in rain and storm chance, snow or freezing temps, forward sun glare, and strong wind gusts. The highest-scoring window is marked Best.';
+
 function toQueryString(params: Record<string, string>): string {
   return Object.entries(params)
     .map(([key, value]) => `${encodeURIComponent(key)}=${encodeURIComponent(value)}`)
@@ -82,8 +85,11 @@ export async function buildRouteWeather(
   units: UnitSystem = 'imperial',
   waypoints: string[] = [],
 ): Promise<RouteWeather> {
-  const queries = [from, ...waypoints.filter((w) => w.trim().length > 0), to];
-  const places = await Promise.all(queries.map((q) => geocode(q)));
+  const origin = await geocode(from);
+  const originCoord = toCoordinate(origin);
+  const remainingQueries = [...waypoints.filter((w) => w.trim().length > 0), to];
+  const remainingPlaces = await Promise.all(remainingQueries.map((q) => geocode(q, originCoord)));
+  const places = [origin, ...remainingPlaces];
   const coords = places.map(toCoordinate);
   const route = await fetchRoute(coords);
   const samplePoints = sampleRouteBase(route);
@@ -108,6 +114,59 @@ export async function buildRouteWeather(
   };
 
   return evaluateRouteAtDeparture(base, departAt, units);
+}
+
+/**
+ * Builds a synthetic 30-mile forward-looking RouteWeather corridor along the driver's current GPS heading
+ * (Option 1 Free-Drive fallback when Google Maps destination cannot be read or isn't planned yet).
+ */
+export async function buildHeadingCorridorWeather(
+  origin: Coordinate,
+  headingDeg: number | null,
+  speedMph: number | null,
+  now: Date = new Date(),
+  units: UnitSystem = 'imperial',
+): Promise<RouteWeather> {
+  const hasHeading = typeof headingDeg === 'number' && Number.isFinite(headingDeg) && headingDeg >= 0;
+  const bearing = hasHeading ? normalizeDegrees(headingDeg) : 0;
+  const effectiveSpeedMph =
+    typeof speedMph === 'number' && Number.isFinite(speedMph) && speedMph >= 12
+      ? Math.min(80, Math.max(20, speedMph))
+      : 45;
+
+  const distancesMiles = hasHeading ? [0, 5, 12, 20, 30] : [0, 5, 12, 20];
+  const samplePoints: Array<Omit<RoutePoint, 'eta'>> = distancesMiles.map((distMiles, idx) => {
+    const coord = distMiles === 0 ? origin : projectCoordinate(origin, bearing, distMiles);
+    return {
+      lat: coord.lat,
+      lon: coord.lon,
+      label: idx === 0 ? 'Now' : `${distMiles} mi ahead`,
+      distanceMiles: distMiles,
+      durationMinutes: (distMiles / effectiveSpeedMph) * 60,
+      bearing,
+    };
+  });
+
+  const forecasts = await fetchBatchedForecasts(samplePoints);
+  const endCoord = samplePoints[samplePoints.length - 1];
+  const totalMiles = distancesMiles[distancesMiles.length - 1];
+  const totalMinutes = (totalMiles / effectiveSpeedMph) * 60;
+  const directionText = hasHeading ? `heading ${headingLabel(bearing)}` : 'local sky';
+
+  const base: CachedRouteBase = {
+    fromLabel: 'Current location',
+    toLabel: `Free-Drive (${directionText})`,
+    fromCoord: origin,
+    toCoord: { lat: endCoord.lat, lon: endCoord.lon },
+    totalMiles,
+    totalMinutes,
+    geometry: samplePoints.map((p) => ({ lat: p.lat, lon: p.lon })),
+    samplePoints,
+    forecasts,
+    fetchedAtMs: now.getTime(),
+  };
+
+  return evaluateRouteAtDeparture(base, now, units);
 }
 
 /**
@@ -236,7 +295,7 @@ export function generateTripCallouts(
       severity: 'alert',
       kind: p.weatherKind === 'snow' ? 'snow' : 'freeze',
       title: p.weatherKind === 'snow' ? `Snow near ${p.label}` : `Freezing temps near ${p.label}`,
-      detail: `${formatTemp(p.temperature, units)} at ${Math.round(p.elevationFeet).toLocaleString()} ft — watch for slick roads.`,
+      detail: `${formatTemp(p.temperature, units)} at ${formatElevation(p.elevationFeet, units)} — watch for slick roads.`,
       pointIndex: freezeIndex,
     });
   }
@@ -295,12 +354,13 @@ export function generateTripCallouts(
   });
   if (worstCrosswind >= 18 && worstWindIndex !== -1) {
     const p = points[worstWindIndex];
+    const windPrefix = worstCrosswind >= 28 ? 'Strong' : 'Breezy';
     callouts.push({
       id: 'wind',
       severity: worstCrosswind >= 28 ? 'caution' : 'info',
       kind: 'wind',
-      title: `Breezy ${p.windRelation.toLowerCase()} near ${p.label}`,
-      detail: `Gusts up to ${Math.round(p.windGusts)} mph pushing across the road.`,
+      title: `${windPrefix} ${p.windRelation.toLowerCase()} near ${p.label}`,
+      detail: `Gusts up to ${formatSpeed(p.windGusts, units)} pushing across the road.`,
       pointIndex: worstWindIndex,
     });
   }
@@ -327,7 +387,7 @@ export function generateTripCallouts(
     const direction = bestOption.offsetHours > 0 ? 'later' : 'earlier';
     const precipDrop = currentOption.peakPrecip - bestOption.peakPrecip;
     const glareDrop = currentOption.peakGlare - bestOption.peakGlare;
-    let reason = `bumps your comfort score from ${currentOption.score} to ${bestOption.score}`;
+    let reason = `raises your driving score from ${currentOption.score} to ${bestOption.score} (out of 100)`;
     if (precipDrop >= 20) {
       reason = `drops peak rain from ${currentOption.peakPrecip}% to ${bestOption.peakPrecip}%`;
     } else if (glareDrop >= 25) {
@@ -363,7 +423,7 @@ function toCoordinate(place: GeocodeResult): Coordinate {
   return { lat: place.latitude, lon: place.longitude };
 }
 
-export async function geocode(query: string): Promise<GeocodeResult> {
+export async function geocode(query: string, near?: Coordinate): Promise<GeocodeResult> {
   const coordinate = parseCoordinateQuery(query);
   if (coordinate) {
     const labelPrefix = query.split('(')[0]?.trim();
@@ -377,16 +437,115 @@ export async function geocode(query: string): Promise<GeocodeResult> {
     };
   }
 
-  const searchTerms = [query, query.split(',')[0]?.trim()].filter(
+  const trimmed = query.trim();
+  // Street addresses / POIs often contain numbers or commas that Open-Meteo's city geocoder misses.
+  // Try Nominatim first when the query looks like a street address, otherwise Open-Meteo first then Nominatim.
+  const looksLikeAddress = /^\d+\s+\S/.test(trimmed);
+  if (looksLikeAddress) {
+    const nominatim = await searchNominatim(trimmed, near);
+    if (nominatim) return nominatim;
+  }
+
+  const searchTerms = [trimmed, trimmed.split(',')[0]?.trim()].filter(
     (term, index, terms): term is string => Boolean(term) && terms.indexOf(term) === index,
   );
 
   for (const searchTerm of searchTerms) {
     const results = await searchLocations(searchTerm);
-    if (results[0]) return results[0];
+    if (results.length > 0) {
+      if (near && results.length > 1) {
+        return pickClosestPlace(results, near);
+      }
+      return results[0];
+    }
+  }
+
+  if (!looksLikeAddress) {
+    const nominatim = await searchNominatim(trimmed, near);
+    if (nominatim) return nominatim;
   }
 
   throw new Error(`No location found for "${query}".`);
+}
+
+function pickClosestPlace(results: GeocodeResult[], near: Coordinate): GeocodeResult {
+  let best = results[0];
+  let bestDist = distanceMetersCoords(near, toCoordinate(best));
+  for (let i = 1; i < results.length; i += 1) {
+    const d = distanceMetersCoords(near, toCoordinate(results[i]));
+    if (d < bestDist) {
+      best = results[i];
+      bestDist = d;
+    }
+  }
+  return best;
+}
+
+type NominatimResult = {
+  place_id?: number;
+  lat?: string;
+  lon?: string;
+  display_name?: string;
+  name?: string;
+  address?: {
+    city?: string;
+    town?: string;
+    village?: string;
+    state?: string;
+    country?: string;
+  };
+};
+
+async function searchNominatim(query: string, near?: Coordinate): Promise<GeocodeResult | null> {
+  try {
+    const params: Record<string, string> = {
+      q: query,
+      format: 'jsonv2',
+      addressdetails: '1',
+      limit: '3',
+    };
+    if (near) {
+      // Soft bias within ~3° (~200 mi) box without hard-bounding out distant road trips
+      const pad = 3.0;
+      params.viewbox = `${(near.lon - pad).toFixed(3)},${(near.lat + pad).toFixed(3)},${(near.lon + pad).toFixed(3)},${(near.lat - pad).toFixed(3)}`;
+    }
+    const response = await fetch(`https://nominatim.openstreetmap.org/search?${toQueryString(params)}`, {
+      headers: {
+        Accept: 'application/json',
+        'Accept-Language': 'en',
+        'User-Agent': 'TripWeather/0.2 (https://github.com/trip-weather)',
+      },
+    });
+    if (!response.ok) return null;
+    const list = (await response.json()) as NominatimResult[];
+    const parsed: GeocodeResult[] = list
+      .map((item, idx) => {
+        const lat = Number(item.lat);
+        const lon = Number(item.lon);
+        if (!Number.isFinite(lat) || !Number.isFinite(lon)) return null;
+        const primary =
+          item.name?.trim() ||
+          item.address?.city ||
+          item.address?.town ||
+          item.address?.village ||
+          item.display_name?.split(',')[0]?.trim() ||
+          query;
+        return {
+          id: item.place_id ?? idx + 1,
+          name: primary,
+          latitude: lat,
+          longitude: lon,
+          admin1: item.address?.state,
+          country: item.address?.country,
+        } as GeocodeResult;
+      })
+      .filter((x): x is GeocodeResult => x !== null);
+
+    if (parsed.length === 0) return null;
+    return near && parsed.length > 1 ? pickClosestPlace(parsed, near) : parsed[0];
+  } catch {
+    return null;
+  }
 }
 
 export function parseCoordinateQuery(query: string): Coordinate | null {
@@ -648,6 +807,38 @@ export function describeWeather(code: number): string {
   if ([71, 73, 75, 77, 85, 86].includes(code)) return 'Snow';
   if ([95, 96, 99].includes(code)) return 'Storms';
   return 'Mixed';
+}
+
+export function headingLabel(bearingDeg: number): string {
+  const dirs = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'];
+  const normalized = normalizeDegrees(bearingDeg);
+  return dirs[Math.round(normalized / 45) % 8];
+}
+
+export function bearingBetweenCoords(a: Coordinate, b: Coordinate): number {
+  return bearingDegrees([a.lon, a.lat], [b.lon, b.lat]);
+}
+
+export function projectCoordinate(origin: Coordinate, bearingDeg: number, distanceMiles: number): Coordinate {
+  const earthRadiusMeters = 6_371_000;
+  const angularDist = (distanceMiles * METERS_PER_MILE) / earthRadiusMeters;
+  const brng = toRadians(bearingDeg);
+  const lat1 = toRadians(origin.lat);
+  const lon1 = toRadians(origin.lon);
+
+  const sinLat2 = Math.sin(lat1) * Math.cos(angularDist) + Math.cos(lat1) * Math.sin(angularDist) * Math.cos(brng);
+  const lat2 = Math.asin(Math.max(-1, Math.min(1, sinLat2)));
+  const lon2 =
+    lon1 +
+    Math.atan2(
+      Math.sin(brng) * Math.sin(angularDist) * Math.cos(lat1),
+      Math.cos(angularDist) - Math.sin(lat1) * Math.sin(lat2),
+    );
+
+  return {
+    lat: (lat2 * 180) / Math.PI,
+    lon: (((lon2 * 180) / Math.PI + 540) % 360) - 180,
+  };
 }
 
 function bearingDegrees(a: [number, number], b: [number, number]): number {

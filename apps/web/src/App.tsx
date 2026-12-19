@@ -4,11 +4,13 @@ import { useNavigate, useSearch } from '@tanstack/react-router';
 import {
   AlertTriangle,
   ArrowLeftRight,
+  ChevronRight,
   Clock,
   CloudRain,
   Compass,
   ExternalLink,
   Eye,
+  Info,
   LocateFixed,
   Mountain,
   RotateCcw,
@@ -21,6 +23,7 @@ import {
   buildRouteWeather,
   currentDateTimeLocal,
   distanceFromStartMiles,
+  DRIVING_SCORE_EXPLANATION,
   evaluateRouteAtDeparture,
   FAR_FROM_START_MILES,
   formatDateTimeLocal,
@@ -87,6 +90,7 @@ export default function App() {
   const [selectedIndex, setSelectedIndex] = useState(0);
   const [mapLayer, setMapLayer] = useState<MapLayer>('temp');
   const [previewOffsetHours, setPreviewOffsetHours] = useState(0);
+  const [showScoreTooltip, setShowScoreTooltip] = useState(false);
   const [importNotice, setImportNotice] = useState('');
   const [farWarning, setFarWarning] = useState<{ milesAway: number; currentLabel: string } | null>(null);
 
@@ -400,13 +404,13 @@ export default function App() {
             </div>
 
             <button type="submit" className="primary-btn" disabled={isPlanning}>
-              {isPlanning ? 'Checking skies...' : 'Check weather'}
+              {isPlanning ? 'Checking route...' : 'Check weather'}
             </button>
           </div>
 
           <div className="planner-footer">
             <div className="quick-chips">
-              <span className="quick-label">Quick leave:</span>
+              <span className="quick-label">Depart:</span>
               <button type="button" className="chip-btn" onClick={() => applyQuickDepart('now')}>
                 Now
               </button>
@@ -468,7 +472,7 @@ export default function App() {
               <WeatherGlyph kind="rain" isDay size={40} />
               <WeatherGlyph kind="clear" isDay={false} size={36} />
             </div>
-            <h2>Pick a drive to paint its sky</h2>
+            <h2>Plan a drive to see its sky</h2>
             <p>
               See how temperature, rain, low-sun glare, and crosswinds change at the exact time you reach each stretch.
             </p>
@@ -527,29 +531,47 @@ export default function App() {
               </div>
 
               <div className="callout-grid">
-                {activeRoute.callouts.map((callout) => (
-                  <button
-                    key={callout.id}
-                    type="button"
-                    className={`callout-pill severity-${callout.severity}`}
-                    onClick={() => {
-                      if (typeof callout.pointIndex === 'number') {
-                        setSelectedIndex(callout.pointIndex);
-                      } else if (typeof callout.recommendedOffsetHours === 'number') {
-                        setPreviewOffsetHours(callout.recommendedOffsetHours);
-                      }
-                    }}
-                  >
-                    <div className="callout-title">
-                      {callout.kind === 'timing' ? <Sparkles size={15} /> : null}
-                      {callout.kind === 'rain' ? <CloudRain size={15} /> : null}
-                      {callout.kind === 'glare' ? <Sun size={15} /> : null}
-                      {callout.kind === 'wind' ? <Wind size={15} /> : null}
-                      <strong>{callout.title}</strong>
-                    </div>
-                    <p>{callout.detail}</p>
-                  </button>
-                ))}
+                {activeRoute.callouts.map((callout) => {
+                  const isInteractive =
+                    typeof callout.pointIndex === 'number' ||
+                    typeof callout.recommendedOffsetHours === 'number';
+                  const actionHint =
+                    typeof callout.pointIndex === 'number'
+                      ? 'View'
+                      : typeof callout.recommendedOffsetHours === 'number'
+                        ? 'Preview'
+                        : null;
+                  return (
+                    <button
+                      key={callout.id}
+                      type="button"
+                      disabled={!isInteractive}
+                      className={`callout-pill severity-${callout.severity}${isInteractive ? ' is-interactive' : ''}`}
+                      onClick={() => {
+                        if (typeof callout.pointIndex === 'number') {
+                          setSelectedIndex(callout.pointIndex);
+                        } else if (typeof callout.recommendedOffsetHours === 'number') {
+                          setPreviewOffsetHours(callout.recommendedOffsetHours);
+                        }
+                      }}
+                    >
+                      <div className="callout-title">
+                        {callout.kind === 'timing' ? <Sparkles size={15} /> : null}
+                        {callout.kind === 'rain' ? <CloudRain size={15} /> : null}
+                        {callout.kind === 'glare' ? <Sun size={15} /> : null}
+                        {callout.kind === 'wind' ? <Wind size={15} /> : null}
+                        <strong>{callout.title}</strong>
+                        {actionHint ? (
+                          <span className="callout-action-hint">
+                            {actionHint}
+                            <ChevronRight size={13} />
+                          </span>
+                        ) : null}
+                      </div>
+                      <p>{callout.detail}</p>
+                    </button>
+                  );
+                })}
               </div>
             </section>
 
@@ -568,8 +590,27 @@ export default function App() {
                   <div className="timing-title">
                     <Clock size={16} />
                     <h3>Compare departure times</h3>
+                    <span className={`score-tooltip-wrap${showScoreTooltip ? ' is-open' : ''}`}>
+                      <button
+                        type="button"
+                        className="score-info-btn"
+                        aria-expanded={showScoreTooltip}
+                        aria-describedby="driving-score-tooltip"
+                        onClick={() => setShowScoreTooltip((open) => !open)}
+                      >
+                        <Info size={13} />
+                        <span>Driving score</span>
+                      </button>
+                      <span
+                        id="driving-score-tooltip"
+                        role="tooltip"
+                        className="score-tooltip-popover"
+                      >
+                        {DRIVING_SCORE_EXPLANATION}
+                      </span>
+                    </span>
                   </div>
-                  <span className="card-sub">Instant preview — click any window to shift the sky</span>
+                  <span className="card-sub">Instant preview — pick a departure time to compare conditions</span>
                 </div>
                 <div className="timing-options">
                   {activeRoute.departureOptions.map((opt) => {
@@ -583,7 +624,11 @@ export default function App() {
                       >
                         <div className="timing-pill-top">
                           <span className="timing-offset">{formatOffsetLabel(opt.offsetHours)}</span>
-                          {opt.isRecommended ? <span className="best-badge">Best</span> : null}
+                          {opt.isRecommended ? (
+                            <span className="best-badge">Best</span>
+                          ) : (
+                            <span className="timing-score mono">{opt.score}/100</span>
+                          )}
                         </div>
                         <div className="timing-pill-mid">
                           <WeatherGlyph kind={opt.dominantKind} isDay size={24} />
@@ -596,6 +641,9 @@ export default function App() {
                             {formatTemp(opt.minTemp, units, false)}–{formatTemp(opt.maxTemp, units, false)}
                           </span>
                         </div>
+                        {opt.isRecommended ? (
+                          <span className="timing-score-best mono">Score {opt.score}/100</span>
+                        ) : null}
                       </button>
                     );
                   })}
@@ -669,7 +717,7 @@ export default function App() {
               <div className="card-header">
                 <div>
                   <h3>Stop-by-stop forecast</h3>
-                  <p className="card-sub">Click any row to spotlight it on the sky ribbon and map</p>
+                  <p className="card-sub">Click any row to highlight it on the sky timeline and map</p>
                 </div>
               </div>
               <div className="table-wrap">
