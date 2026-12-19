@@ -15,7 +15,7 @@ const indexRoute = createRoute({
 });
 const router = createRouter({
   routeTree: rootRoute.addChildren([indexRoute]),
-  basepath: import.meta.env.BASE_URL.replace(/\/$/, ''),
+  basepath: import.meta.env.BASE_URL.replace(/\/$/, '') || '/',
 });
 
 declare module '@tanstack/react-router' {

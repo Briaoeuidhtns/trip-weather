@@ -32,9 +32,10 @@ jobs:
       - name: Build standalone Android app
         if: github.event_name != 'pull_request'
         run: |
-          # Expo reads both fields during prebuild. Keep the local defaults outside CI.
+          # Expo reads these fields during prebuild. Keep the local defaults outside CI.
           config=apps/mobile/app.json
           jq '.expo.android.versionCode = (env.GITHUB_RUN_NUMBER | tonumber) + 1 |
+              .expo.updates.requestHeaders["expo-channel-name"] = (if env.PREVIEW == "true" then "preview" else "production" end) |
               if env.RELEASE == "true" then .expo.version = env.GITHUB_REF_NAME[1:] else . end' \
             "$config" > "$RUNNER_TEMP/app.json"
           mv "$RUNNER_TEMP/app.json" "$config"

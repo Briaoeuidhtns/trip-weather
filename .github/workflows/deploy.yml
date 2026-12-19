@@ -1,0 +1,72 @@
+name: Deploy Cloudflare
+
+on:
+  push:
+    branches: [develop]
+    tags: ['v*']
+  workflow_dispatch:
+    inputs:
+      channel:
+        description: 'Expo OTA update channel (production or preview)'
+        required: false
+        default: 'production'
+        type: choice
+        options:
+          - production
+          - preview
+
+permissions:
+  contents: read
+  deployments: write
+
+concurrency:
+  group: cloudflare-deploy
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+
+      - name: Install Nix
+        uses: DeterminateSystems/nix-installer-action@v20
+
+      - name: Build web app
+        run: nix build .#bundle
+
+      - name: Assemble web app and export Expo OTA updates
+        env:
+          OTA_CHANNEL: ${{ github.event.inputs.channel || 'production' }}
+          REF_NAME: ${{ github.ref_name }}
+          IS_TAG: ${{ startsWith(github.ref, 'refs/tags/v') }}
+        run: |
+          set -eu
+          rm -rf cloudflare/public
+          mkdir -p cloudflare/public
+          cp -R -L result/. cloudflare/public/
+          cp cloudflare/_headers cloudflare/public/_headers
+
+          runtime_arg=""
+          if [[ "$IS_TAG" == "true" ]]; then
+            runtime_arg="--runtime-version ${REF_NAME#v}"
+          fi
+
+          nix develop -c bash -c "
+            pnpm install --frozen-lockfile &&
+            node scripts/export-expo-updates.mjs \
+              --channel \"$OTA_CHANNEL\" \
+              --out cloudflare/public \
+              --base-url https://trip-weather.lowork.dev \
+              $runtime_arg
+          "
+
+      - name: Deploy to Cloudflare Workers
+        uses: cloudflare/wrangler-action@v3
+        with:
+          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          workingDirectory: cloudflare
+          command: deploy

@@ -2,7 +2,19 @@
   "expo": {
     "name": "Trip Weather",
     "slug": "trip-weather",
-    "version": "0.2.0",
+    "version": "0.2.1",
+    "runtimeVersion": {
+      "policy": "appVersion"
+    },
+    "updates": {
+      "enabled": true,
+      "url": "https://trip-weather.lowork.dev/updates/manifest",
+      "checkAutomatically": "ON_LOAD",
+      "fallbackToCacheTimeout": 0,
+      "requestHeaders": {
+        "expo-channel-name": "production"
+      }
+    },
     "scheme": "tripweather",
     "orientation": "portrait",
     "userInterfaceStyle": "automatic",
@@ -32,7 +44,8 @@
           "data": [
             {
               "scheme": "https",
-              "pathPrefix": "/trip-weather"
+              "host": "trip-weather.lowork.dev",
+              "pathPrefix": "/"
             }
           ],
           "category": ["BROWSABLE", "DEFAULT"]

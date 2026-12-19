@@ -1,6 +1,7 @@
 node_modules
 dist
 apps/web/dist
+cloudflare/public
 apps/mobile/.expo
 apps/mobile/dist
 apps/mobile/ios

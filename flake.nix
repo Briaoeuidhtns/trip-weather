@@ -32,7 +32,7 @@
             src = lib.fileset.toSource { root = ./.; fileset = manifests; };
             fetcherVersion = 3;
             pnpm = pkgs.pnpm_10;
-            hash = "sha256-lV0UZCEcdzpv4Vp+ZO1HIoIaNmHfufkXqktdkId3w+A=";
+            hash = "sha256-tar80QHMb9Lf7lqN391U0iQGBangCmE3EKL3S7NjEZo=";
           };
           pnpmConfigHook10 = pkgs.pnpmConfigHook.overrideAttrs (prevAttrs: {
             propagatedBuildInputs = (prevAttrs.propagatedBuildInputs or [ ]) ++ [ pkgs.pnpm_10 ];

@@ -1,0 +1,138 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Privacy Policy — Trip Weather</title>
+    <style>
+      :root {
+        color-scheme: light dark;
+        --bg: #f4f7fb;
+        --surface: #ffffff;
+        --border: #dfe7f1;
+        --text: #0f1e2e;
+        --muted: #485d73;
+        --accent: #1d7fe2;
+      }
+      @media (prefers-color-scheme: dark) {
+        :root {
+          --bg: #0d1520;
+          --surface: #162231;
+          --border: #32465b;
+          --text: #edf4fc;
+          --muted: #b6c7da;
+          --accent: #80c0ff;
+        }
+      }
+      body {
+        margin: 0;
+        padding: 32px 16px 64px;
+        background: var(--bg);
+        color: var(--text);
+        font-family: ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+        line-height: 1.6;
+      }
+      main {
+        max-width: 720px;
+        margin: 0 auto;
+        background: var(--surface);
+        border: 1px solid var(--border);
+        border-radius: 20px;
+        padding: 28px 28px 34px;
+      }
+      h1 {
+        margin-top: 0;
+        font-size: 1.75rem;
+      }
+      h2 {
+        margin-top: 1.75rem;
+        font-size: 1.1rem;
+      }
+      p,
+      li {
+        color: var(--muted);
+      }
+      a {
+        color: var(--accent);
+      }
+      .updated {
+        font-size: 0.9rem;
+        color: var(--muted);
+        margin-bottom: 1.5rem;
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <h1>Trip Weather Privacy Policy</h1>
+      <p class="updated">Last updated: December 19, 2026</p>
+
+      <p>
+        Trip Weather does not require an account, does not show ads, and does not sell, rent, or
+        collect personal data for tracking or analytics.
+      </p>
+
+      <h2>Location Data</h2>
+      <p>
+        If you grant location permission, Trip Weather uses your device GPS to fill in your starting
+        location and, during an active Live Drive session, to monitor weather conditions ahead along
+        your drive.
+      </p>
+      <ul>
+        <li>
+          <strong>Background location:</strong> When enabled, Trip Weather accesses location in the
+          background — even when the app is closed or not in use — solely while Live Drive alerts
+          are active so it can warn you of upcoming rain, snow, wind, or sun glare while you
+          navigate in Google Maps.
+        </li>
+        <li>
+          <strong>External requests:</strong> Route coordinates are sent directly from your device
+          to OSRM (for driving route geometry) and Open-Meteo (for weather forecasts). Trip Weather
+          does not operate a backend server that stores your location history.
+        </li>
+      </ul>
+
+      <h2>Android Notification Access</h2>
+      <p>
+        If you opt into "Auto-start with Google Maps" on Android, Trip Weather requests Android
+        Notification access solely to detect when Google Maps starts or ends an active turn-by-turn
+        navigation session.
+      </p>
+      <ul>
+        <li>Notifications from all apps other than Google Maps are ignored immediately.</li>
+        <li>
+          No notification contents are logged, stored remotely, or transmitted off your device.
+        </li>
+      </ul>
+
+      <h2>Display Over Other Apps</h2>
+      <p>
+        If you enable the optional floating weather pill on Android, Trip Weather draws a compact
+        weather badge over other apps while Live Drive is active. It does not inspect or record
+        screen contents outside the badge.
+      </p>
+
+      <h2>On-Device Storage</h2>
+      <p>
+        Saved trips, unit preferences, voice selection, and cached route forecasts are stored
+        locally on your device and can be cleared anytime by clearing app data or uninstalling the
+        app.
+      </p>
+
+      <h2>App Updates</h2>
+      <p>
+        The mobile app checks <code>https://trip-weather.lowork.dev/updates/manifest</code> for
+        JavaScript/UI updates matching your app version. Requests contain only platform, runtime
+        version, update channel, and current update ID — no personal identifiers.
+      </p>
+
+      <h2>Contact</h2>
+      <p>
+        Questions or privacy requests can be opened at
+        <a href="https://github.com/Briaoeuidhtns/trip-weather/issues">github.com/Briaoeuidhtns/trip-weather</a>.
+      </p>
+
+      <p><a href="/">← Back to Trip Weather</a></p>
+    </main>
+  </body>
+</html>

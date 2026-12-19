@@ -1,10 +1,13 @@
 import React, { useEffect, useState } from 'react';
 import * as Dialog from '@rn-primitives/dialog';
+import * as Linking from 'expo-linking';
+import * as Updates from 'expo-updates';
 import { Pressable, ScrollView, StyleSheet, Switch, Text, View } from 'react-native';
 import {
   Check,
   ChevronDown,
   ChevronUp,
+  ExternalLink,
   Layers,
   Play,
   ShieldCheck,
@@ -247,6 +250,17 @@ export function DriveSettingsDialog({ open, onOpenChange }: DriveSettingsDialogP
                   navigation is active — all other notifications are ignored and never stored or
                   transmitted.
                 </Text>
+                <Pressable
+                  style={styles.privacyLinkBtn}
+                  onPress={() => void Linking.openURL('https://trip-weather.lowork.dev/privacy')}
+                >
+                  <Text style={styles.privacyLinkText}>Read Privacy Policy</Text>
+                  <ExternalLink size={12} color={colors.infoText} />
+                </Pressable>
+                <Text style={styles.versionMeta}>
+                  Version {Updates.runtimeVersion ?? '0.2.1'}
+                  {Updates.updateId ? ` · OTA ${Updates.updateId.slice(0, 8)}` : ' · Built-in bundle'}
+                </Text>
               </View>
             </ScrollView>
           </Dialog.Content>
@@ -433,6 +447,23 @@ const useStyles = createThemedStyles((colors) =>
       fontSize: 12,
       lineHeight: 17,
       color: colors.secondary,
+    },
+    privacyLinkBtn: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 5,
+      alignSelf: 'flex-start',
+      marginTop: 2,
+    },
+    privacyLinkText: {
+      fontSize: 12,
+      fontWeight: '700',
+      color: colors.infoText,
+    },
+    versionMeta: {
+      fontSize: 11,
+      color: colors.muted,
+      marginTop: 2,
     },
   }),
 );
