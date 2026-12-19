@@ -1,0 +1,103 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024">
+  <defs>
+    <!-- Living Sky background gradient -->
+    <linearGradient id="skyBg" x1="0" y1="0" x2="0.2" y2="1">
+      <stop offset="0%" stop-color="#0E4DA4" />
+      <stop offset="48%" stop-color="#1E82E8" />
+      <stop offset="82%" stop-color="#6AC1FA" />
+      <stop offset="100%" stop-color="#BEE5FF" />
+    </linearGradient>
+
+    <!-- Warm horizon glow behind sun -->
+    <radialGradient id="sunGlow" cx="67%" cy="32%" r="42%">
+      <stop offset="0%" stop-color="#FFE484" stop-opacity="0.65" />
+      <stop offset="55%" stop-color="#FFB830" stop-opacity="0.16" />
+      <stop offset="100%" stop-color="#FFB830" stop-opacity="0" />
+    </radialGradient>
+
+    <!-- Golden Sun -->
+    <linearGradient id="sunGrad" x1="0.2" y1="0" x2="0.8" y2="1">
+      <stop offset="0%" stop-color="#FFF08A" />
+      <stop offset="45%" stop-color="#FFC738" />
+      <stop offset="100%" stop-color="#FF941A" />
+    </linearGradient>
+
+    <!-- Sculpted Cloud -->
+    <linearGradient id="cloudGrad" x1="0.3" y1="0" x2="0.6" y2="1">
+      <stop offset="0%" stop-color="#FFFFFF" />
+      <stop offset="72%" stop-color="#F2F8FF" />
+      <stop offset="100%" stop-color="#D6E8FA" />
+    </linearGradient>
+
+    <!-- Winding Highway Surface -->
+    <linearGradient id="roadGrad" x1="0.5" y1="0" x2="0.5" y2="1">
+      <stop offset="0%" stop-color="#223854" />
+      <stop offset="100%" stop-color="#0E1B2B" />
+    </linearGradient>
+
+    <!-- Soft drop shadow for cloud (gently shades the road emerging underneath) -->
+    <filter id="cloudShadow" x="-15%" y="-15%" width="130%" height="145%">
+      <feDropShadow dx="0" dy="18" stdDeviation="20" flood-color="#0B2E5C" flood-opacity="0.28" />
+    </filter>
+
+    <!-- Soft shadow for road -->
+    <filter id="roadShadow" x="-15%" y="-15%" width="130%" height="130%">
+      <feDropShadow dx="0" dy="10" stdDeviation="14" flood-color="#091B33" flood-opacity="0.26" />
+    </filter>
+
+    <clipPath id="roadClip">
+      <path d="M 155 1024 C 240 835, 395 755, 500 660 C 575 592, 540 538, 502 520 L 548 520 C 618 552, 678 620, 636 704 C 588 802, 540 878, 705 1024 Z" />
+    </clipPath>
+  </defs>
+
+  <!-- Sky Canvas -->
+  <rect width="1024" height="1024" fill="url(#skyBg)" />
+  <rect width="1024" height="1024" fill="url(#sunGlow)" />
+
+  <!-- Subtle distant horizon hills -->
+  <path d="M 0 708 Q 220 638 470 676 T 1024 662 L 1024 1024 L 0 1024 Z" fill="#175DB8" fill-opacity="0.26" />
+  <path d="M 0 760 Q 280 715 560 755 T 1024 720 L 1024 1024 L 0 1024 Z" fill="#124A94" fill-opacity="0.34" />
+
+  <!-- Winding Highway Ribbon emerging cleanly from beneath the cloud -->
+  <g filter="url(#roadShadow)">
+    <!-- Outer crisp shoulder edge -->
+    <path
+      d="M 136 1024 C 228 828, 386 750, 495 654 C 566 592, 535 544, 496 524 L 552 524 C 626 556, 690 624, 646 712 C 600 806, 558 878, 728 1024 Z"
+      fill="#FFFFFF"
+      fill-opacity="0.78"
+    />
+    <!-- Asphalt road surface -->
+    <path
+      d="M 155 1024 C 240 835, 395 755, 500 660 C 575 592, 540 538, 502 520 L 548 520 C 618 552, 678 620, 636 704 C 588 802, 540 878, 705 1024 Z"
+      fill="url(#roadGrad)"
+    />
+  </g>
+
+  <!-- Highway perspective-tapered dashed centerline -->
+  <g clip-path="url(#roadClip)" fill="#FFD44D">
+    <path d="M 562.2 549.9 L 563.8 551.7 L 565.4 553.4 L 566.9 555.2 L 568.3 556.9 L 569.7 558.7 L 571.0 560.5 L 572.3 562.2 L 573.5 564.0 L 574.6 565.7 L 575.7 567.4 Q 579.1 567.7 580.5 564.6 L 579.3 562.7 L 578.1 560.8 L 576.9 559.0 L 575.5 557.1 L 574.2 555.3 L 572.7 553.5 L 571.2 551.6 L 569.6 549.8 L 568.0 547.9 L 566.3 546.1 Q 562.9 546.6 562.2 549.9 Z" />
+    <path d="M 583.3 583.9 L 584.1 586.9 L 584.9 589.8 L 585.5 592.7 L 585.9 595.6 L 586.3 598.5 L 586.6 601.3 L 586.7 604.2 L 586.8 607.1 L 586.7 609.9 L 586.5 612.8 Q 590.1 615.6 594.0 613.2 L 594.0 610.1 L 593.9 606.9 L 593.7 603.8 L 593.3 600.7 L 592.9 597.5 L 592.3 594.4 L 591.6 591.3 L 590.8 588.2 L 589.9 585.1 L 588.8 582.1 Q 585.5 581.0 583.3 583.9 Z" />
+    <path d="M 581.3 635.6 L 579.6 639.8 L 577.6 644.1 L 575.5 648.3 L 573.1 652.6 L 570.5 656.8 L 567.7 661.1 L 564.7 665.4 L 561.6 669.8 L 558.3 674.1 L 555.0 678.4 Q 557.2 685.3 564.5 685.6 L 567.7 680.9 L 570.9 676.2 L 573.9 671.6 L 576.7 666.9 L 579.4 662.2 L 582.0 657.4 L 584.3 652.7 L 586.3 647.9 L 588.2 643.2 L 589.7 638.4 Q 586.7 634.1 581.3 635.6 Z" />
+    <path d="M 527.8 709.4 L 521.9 715.8 L 516.0 722.2 L 510.1 728.6 L 504.2 735.0 L 498.3 741.4 L 492.5 747.8 L 486.8 754.2 L 481.2 760.7 L 475.7 767.1 L 470.3 773.6 Q 473.2 783.7 484.0 784.4 L 489.0 777.9 L 494.0 771.3 L 499.3 764.8 L 504.6 758.2 L 510.1 751.6 L 515.6 745.0 L 521.2 738.4 L 526.8 731.8 L 532.4 725.2 L 538.1 718.6 Q 536.2 710.5 527.8 709.4 Z" />
+    <path d="M 438.0 817.9 L 432.6 826.8 L 427.6 835.8 L 422.9 844.9 L 418.7 854.0 L 414.9 863.1 L 411.6 872.3 L 408.6 881.5 L 406.1 890.8 L 403.9 900.1 L 402.2 909.4 Q 413.9 920.3 429.1 912.6 L 429.9 904.3 L 431.1 896.0 L 432.7 887.7 L 434.6 879.3 L 437.0 870.9 L 439.9 862.4 L 443.1 853.9 L 446.8 845.4 L 450.9 836.8 L 455.4 828.1 Q 450.4 816.9 438.0 817.9 Z" />
+    <path d="M 400.0 967.0 L 400.6 973.1 L 401.2 979.2 L 402.0 985.3 L 403.0 991.4 L 404.1 997.5 L 405.2 1003.6 L 406.6 1009.8 L 408.0 1015.9 L 409.5 1022.0 L 411.1 1027.7 Q 432.8 1034.9 447.6 1016.3 L 445.4 1010.6 L 443.5 1005.3 L 441.7 1000.0 L 439.9 994.8 L 438.3 989.5 L 436.8 984.2 L 435.4 978.9 L 434.2 973.6 L 433.0 968.3 L 432.0 963.0 Q 415.0 953.8 400.0 967.0 Z" />
+  </g>
+
+  <!-- Sun -->
+  <circle cx="676" cy="316" r="146" fill="url(#sunGrad)" />
+
+  <!-- Layered Cloud (overlaps road horizon cleanly) -->
+  <g filter="url(#cloudShadow)">
+    <path
+      d="M 278 548
+         H 682
+         C 754 548 808 496 808 430
+         C 808 371 764 322 706 314
+         C 686 226 608 164 514 164
+         C 412 164 328 238 314 336
+         C 242 346 188 404 188 474
+         C 188 518 226 548 278 548 Z"
+      fill="url(#cloudGrad)"
+    />
+  </g>
+</svg>

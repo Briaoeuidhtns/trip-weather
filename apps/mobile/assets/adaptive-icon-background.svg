@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024">
+  <defs>
+    <!-- Living Sky background gradient (full bleed for Android Adaptive Icon background layer) -->
+    <linearGradient id="skyBg" x1="0" y1="0" x2="0.2" y2="1">
+      <stop offset="0%" stop-color="#0E4DA4" />
+      <stop offset="48%" stop-color="#1E82E8" />
+      <stop offset="82%" stop-color="#6AC1FA" />
+      <stop offset="100%" stop-color="#BEE5FF" />
+    </linearGradient>
+
+    <radialGradient id="sunGlow" cx="63%" cy="38%" r="42%">
+      <stop offset="0%" stop-color="#FFE484" stop-opacity="0.58" />
+      <stop offset="55%" stop-color="#FFB830" stop-opacity="0.14" />
+      <stop offset="100%" stop-color="#FFB830" stop-opacity="0" />
+    </radialGradient>
+  </defs>
+
+  <rect width="1024" height="1024" fill="url(#skyBg)" />
+  <rect width="1024" height="1024" fill="url(#sunGlow)" />
+
+  <!-- Subtle distant horizon hills positioned for adaptive icon framing -->
+  <path d="M 0 676 Q 220 622 480 656 T 1024 640 L 1024 1024 L 0 1024 Z" fill="#175DB8" fill-opacity="0.25" />
+  <path d="M 0 726 Q 290 684 560 722 T 1024 692 L 1024 1024 L 0 1024 Z" fill="#124A94" fill-opacity="0.32" />
+</svg>

@@ -1,0 +1,82 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024">
+  <defs>
+    <linearGradient id="sunGrad" x1="0.2" y1="0" x2="0.8" y2="1">
+      <stop offset="0%" stop-color="#FFF08A" />
+      <stop offset="45%" stop-color="#FFC738" />
+      <stop offset="100%" stop-color="#FF941A" />
+    </linearGradient>
+
+    <linearGradient id="cloudGrad" x1="0.3" y1="0" x2="0.6" y2="1">
+      <stop offset="0%" stop-color="#FFFFFF" />
+      <stop offset="72%" stop-color="#F2F8FF" />
+      <stop offset="100%" stop-color="#D6E8FA" />
+    </linearGradient>
+
+    <linearGradient id="roadGrad" x1="0.5" y1="0" x2="0.5" y2="1">
+      <stop offset="0%" stop-color="#223854" />
+      <stop offset="100%" stop-color="#0E1B2B" />
+    </linearGradient>
+
+    <filter id="cloudShadow" x="-20%" y="-20%" width="140%" height="150%">
+      <feDropShadow dx="0" dy="14" stdDeviation="16" flood-color="#0B2E5C" flood-opacity="0.28" />
+    </filter>
+
+    <filter id="roadShadow" x="-20%" y="-20%" width="140%" height="140%">
+      <feDropShadow dx="0" dy="8" stdDeviation="12" flood-color="#091B33" flood-opacity="0.24" />
+    </filter>
+
+    <clipPath id="adaptiveRoadClip">
+      <path d="M 102 1240 C 205 975, 385 785, 502 664 C 572 598, 540 546, 502 528 L 548 528 C 618 558, 672 624, 634 708 C 580 826, 545 935, 818 1240 Z" />
+    </clipPath>
+  </defs>
+
+  <!--
+    Android Adaptive Icon foreground (transparent canvas).
+    Cloud + sun sit cleanly inside the 66% safe circle (174..850),
+    while the winding road extends smoothly past y=1024 (full canvas edge)
+    so every launcher mask + parallax shift crops cleanly.
+  -->
+  <g transform="translate(512 496) scale(0.74) translate(-512 -496)">
+    <!-- Highway ribbon emerging beneath the cloud and bleeding past bottom edge -->
+    <g filter="url(#roadShadow)">
+      <path
+        d="M 80 1240 C 190 968, 376 778, 496 658 C 564 596, 535 552, 496 532 L 552 532 C 626 562, 684 628, 644 716 C 590 832, 560 938, 845 1240 Z"
+        fill="#FFFFFF"
+        fill-opacity="0.82"
+      />
+      <path
+        d="M 102 1240 C 205 975, 385 785, 502 664 C 572 598, 540 546, 502 528 L 548 528 C 618 558, 672 624, 634 708 C 580 826, 545 935, 818 1240 Z"
+        fill="url(#roadGrad)"
+      />
+    </g>
+
+    <!-- Highway perspective-tapered dashed centerline -->
+    <g clip-path="url(#adaptiveRoadClip)" fill="#FFD44D">
+      <path d="M 556.7 552.1 L 558.5 553.8 L 560.3 555.6 L 562.0 557.3 L 563.6 559.1 L 565.2 560.8 L 566.6 562.6 L 568.1 564.3 L 569.4 566.1 L 570.7 567.8 L 571.9 569.6 Q 575.3 569.6 576.5 566.4 L 575.2 564.6 L 573.9 562.7 L 572.5 560.9 L 571.0 559.0 L 569.4 557.2 L 567.8 555.3 L 566.1 553.5 L 564.3 551.6 L 562.4 549.8 L 560.4 547.9 Q 557.1 548.7 556.7 552.1 Z" />
+      <path d="M 580.6 586.1 L 581.6 589.1 L 582.5 592.1 L 583.2 595.1 L 583.9 598.1 L 584.4 601.1 L 584.7 604.0 L 585.0 607.0 L 585.1 610.0 L 585.1 612.9 L 585.0 615.9 Q 588.6 618.6 592.4 616.1 L 592.3 612.9 L 592.1 609.6 L 591.8 606.4 L 591.4 603.2 L 590.8 599.9 L 590.1 596.7 L 589.3 593.5 L 588.3 590.3 L 587.2 587.1 L 585.9 583.9 Q 582.6 583.1 580.6 586.1 Z" />
+      <path d="M 580.5 638.7 L 578.9 643.0 L 577.1 647.2 L 575.1 651.5 L 572.9 655.7 L 570.4 660.0 L 567.8 664.5 L 565.2 668.9 L 562.6 673.2 L 559.9 677.6 L 557.1 682.0 Q 559.9 688.4 566.9 688.0 L 569.6 683.4 L 572.2 678.8 L 574.7 674.1 L 577.1 669.5 L 579.4 665.0 L 581.7 660.3 L 583.9 655.5 L 585.8 650.8 L 587.4 646.0 L 588.9 641.3 Q 585.7 637.1 580.5 638.7 Z" />
+      <path d="M 534.6 714.3 L 530.0 720.9 L 525.3 727.4 L 520.8 734.0 L 516.3 740.6 L 511.8 747.2 L 507.4 753.8 L 503.2 760.4 L 499.0 766.9 L 494.9 773.5 L 490.9 780.2 Q 494.8 788.6 504.3 787.8 L 507.9 781.3 L 511.7 774.7 L 515.6 768.0 L 519.6 761.4 L 523.7 754.8 L 527.8 748.2 L 532.1 741.6 L 536.4 735.0 L 540.8 728.3 L 545.2 721.7 Q 542.5 714.3 534.6 714.3 Z" />
+      <path d="M 466.8 824.3 L 462.6 833.2 L 458.6 842.1 L 454.8 851.0 L 451.2 859.9 L 447.8 868.8 L 444.6 877.7 L 441.5 886.6 L 438.7 895.5 L 436.0 904.4 L 433.5 913.4 Q 442.7 923.8 456.2 918.6 L 458.0 910.0 L 459.9 901.3 L 462.1 892.6 L 464.4 883.9 L 466.9 875.2 L 469.7 866.5 L 472.7 857.8 L 475.8 849.1 L 479.2 840.4 L 482.9 831.7 Q 477.5 822.4 466.8 824.3 Z" />
+      <path d="M 421.7 970.5 L 420.1 981.9 L 418.7 993.4 L 417.5 1004.8 L 416.6 1016.3 L 415.9 1027.8 L 415.4 1039.3 L 415.0 1050.8 L 414.9 1062.3 L 415.0 1073.8 L 415.2 1085.3 Q 434.1 1097.0 452.4 1082.7 L 451.2 1071.8 L 450.1 1060.9 L 449.3 1050.0 L 448.6 1039.1 L 448.2 1028.2 L 447.9 1017.3 L 447.9 1006.4 L 448.1 995.4 L 448.5 984.5 L 449.1 973.5 Q 436.8 962.4 421.7 970.5 Z" />
+      <path d="M 420.3 1155.4 L 421.3 1164.3 L 422.5 1173.2 L 423.7 1182.0 L 425.0 1190.9 L 426.4 1199.8 L 427.9 1208.7 L 429.5 1217.6 L 431.1 1226.5 L 432.8 1235.4 L 434.3 1243.0 Q 463.0 1255.6 484.7 1233.0 L 481.9 1223.4 L 479.6 1215.1 L 477.2 1206.8 L 475.0 1198.5 L 472.8 1190.2 L 470.7 1181.9 L 468.7 1173.6 L 466.8 1165.2 L 464.9 1156.9 L 463.2 1148.6 Q 439.9 1136.9 420.3 1155.4 Z" />
+    </g>
+
+    <!-- Sun -->
+    <circle cx="676" cy="316" r="144" fill="url(#sunGrad)" />
+
+    <!-- Cloud -->
+    <g filter="url(#cloudShadow)">
+      <path
+        d="M 278 548
+           H 682
+           C 754 548 808 496 808 430
+           C 808 371 764 322 706 314
+           C 686 226 608 164 514 164
+           C 412 164 328 238 314 336
+           C 242 346 188 404 188 474
+           C 188 518 226 548 278 548 Z"
+        fill="url(#cloudGrad)"
+      />
+    </g>
+  </g>
+</svg>

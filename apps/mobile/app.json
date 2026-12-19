@@ -16,6 +16,7 @@
       }
     },
     "scheme": "tripweather",
+    "icon": "./assets/icon.png",
     "orientation": "portrait",
     "userInterfaceStyle": "automatic",
     "ios": {
@@ -29,6 +30,12 @@
     },
     "android": {
       "package": "com.tripweather.app",
+      "adaptiveIcon": {
+        "foregroundImage": "./assets/adaptive-icon.png",
+        "backgroundImage": "./assets/adaptive-icon-background.png",
+        "monochromeImage": "./assets/monochrome-icon.png",
+        "backgroundColor": "#1E82E8"
+      },
       "permissions": [
         "ACCESS_COARSE_LOCATION",
         "ACCESS_FINE_LOCATION",
@@ -57,8 +64,14 @@
       [
         "expo-splash-screen",
         {
+          "image": "./assets/splash-icon.png",
+          "imageWidth": 180,
+          "resizeMode": "contain",
           "backgroundColor": "#F4F7FB",
-          "dark": { "backgroundColor": "#0D1520" }
+          "dark": {
+            "image": "./assets/splash-icon.png",
+            "backgroundColor": "#0D1520"
+          }
         }
       ],
       [
