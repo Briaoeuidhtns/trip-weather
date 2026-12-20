@@ -18,4 +18,6 @@ fi
 "${RESVG[@]}" -w 512 -h 512 apps/mobile/assets/icon.svg store/play-icon-512.png
 "${RESVG[@]}" -w 1024 -h 500 store/feature-graphic.svg store/feature-graphic.png
 
+"${RESVG[@]}" -w 1200 -h 630 apps/web/assets/og-image.svg apps/web/public/og-image.png
+"${RESVG[@]}" -w 180 -h 180 apps/mobile/assets/icon.svg apps/web/public/apple-touch-icon.png
 cp apps/mobile/assets/icon.svg apps/web/public/favicon.svg

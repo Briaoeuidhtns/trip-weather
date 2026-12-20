@@ -1,0 +1,211 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 630" width="1200" height="630">
+  <defs>
+    <!-- Deep rich sky-to-night gradient backdrop -->
+    <linearGradient id="bannerBg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#0B1E38" />
+      <stop offset="52%" stop-color="#12396B" />
+      <stop offset="100%" stop-color="#1966C2" />
+    </linearGradient>
+
+    <!-- Warm sunset accent glow on right -->
+    <radialGradient id="warmGlow" cx="84%" cy="20%" r="50%">
+      <stop offset="0%" stop-color="#F8BF77" stop-opacity="0.42" />
+      <stop offset="55%" stop-color="#4FA1E8" stop-opacity="0.14" />
+      <stop offset="100%" stop-color="#4FA1E8" stop-opacity="0" />
+    </radialGradient>
+
+    <!-- Icon gradients -->
+    <linearGradient id="iconSky" x1="0" y1="0" x2="0.2" y2="1">
+      <stop offset="0%" stop-color="#0E4DA4" />
+      <stop offset="52%" stop-color="#1E82E8" />
+      <stop offset="100%" stop-color="#8FD3FF" />
+    </linearGradient>
+    <linearGradient id="iconSun" x1="0.2" y1="0" x2="0.8" y2="1">
+      <stop offset="0%" stop-color="#FFF08A" />
+      <stop offset="100%" stop-color="#FF941A" />
+    </linearGradient>
+    <linearGradient id="iconCloud" x1="0.3" y1="0" x2="0.6" y2="1">
+      <stop offset="0%" stop-color="#FFFFFF" />
+      <stop offset="100%" stop-color="#D6E8FA" />
+    </linearGradient>
+
+    <!-- Living Sky Ribbon gradient inside preview card -->
+    <linearGradient id="ribbonSky" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0%" stop-color="#2D92EA" />
+      <stop offset="46%" stop-color="#4E7599" />
+      <stop offset="76%" stop-color="#5A9BD4" />
+      <stop offset="100%" stop-color="#F0A56E" />
+    </linearGradient>
+
+    <linearGradient id="ribbonFade" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#FFFFFF" stop-opacity="0" />
+      <stop offset="100%" stop-color="#0D1E33" stop-opacity="0.28" />
+    </linearGradient>
+
+    <clipPath id="iconClip">
+      <rect x="76" y="102" width="116" height="116" rx="28" />
+    </clipPath>
+
+    <clipPath id="ribbonClip">
+      <rect x="676" y="168" width="424" height="174" rx="20" />
+    </clipPath>
+
+    <filter id="cardShadow" x="-10%" y="-10%" width="120%" height="130%">
+      <feDropShadow dx="0" dy="18" stdDeviation="24" flood-color="#051120" flood-opacity="0.40" />
+    </filter>
+  </defs>
+
+  <!-- Background -->
+  <rect width="1200" height="630" fill="url(#bannerBg)" />
+  <rect width="1200" height="630" fill="url(#warmGlow)" />
+
+  <!-- Subtle decorative highway arc across lower background -->
+  <path
+    d="M -20 584 Q 300 492 640 554 T 1230 486"
+    fill="none"
+    stroke="#FFFFFF"
+    stroke-opacity="0.08"
+    stroke-width="3.5"
+    stroke-dasharray="14 14"
+  />
+
+  <!-- Left column: App Icon Mark + Brand Copy -->
+  <g filter="url(#cardShadow)">
+    <rect x="76" y="102" width="116" height="116" rx="28" fill="url(#iconSky)" />
+    <g clip-path="url(#iconClip)">
+      <g transform="translate(76 102) scale(0.11328125)">
+        <!-- Distant horizon hills -->
+        <path d="M 0 708 Q 220 638 470 676 T 1024 662 L 1024 1024 L 0 1024 Z" fill="#175DB8" fill-opacity="0.26" />
+        <path d="M 0 760 Q 280 715 560 755 T 1024 720 L 1024 1024 L 0 1024 Z" fill="#124A94" fill-opacity="0.34" />
+        <!-- Winding highway -->
+        <path
+          d="M 136 1024 C 228 828, 386 750, 495 654 C 566 592, 535 544, 496 524 L 552 524 C 626 556, 690 624, 646 712 C 600 806, 558 878, 728 1024 Z"
+          fill="#FFFFFF"
+          fill-opacity="0.78"
+        />
+        <path
+          d="M 155 1024 C 240 835, 395 755, 500 660 C 575 592, 540 538, 502 520 L 548 520 C 618 552, 678 620, 636 704 C 588 802, 540 878, 705 1024 Z"
+          fill="#0F1E2E"
+        />
+        <!-- Perspective-tapered centerline dashes -->
+        <g fill="#FFD44D">
+          <path d="M 562.2 549.9 L 563.8 551.7 L 565.4 553.4 L 566.9 555.2 L 568.3 556.9 L 569.7 558.7 L 571.0 560.5 L 572.3 562.2 L 573.5 564.0 L 574.6 565.7 L 575.7 567.4 Q 579.1 567.7 580.5 564.6 L 579.3 562.7 L 578.1 560.8 L 576.9 559.0 L 575.5 557.1 L 574.2 555.3 L 572.7 553.5 L 571.2 551.6 L 569.6 549.8 L 568.0 547.9 L 566.3 546.1 Q 562.9 546.6 562.2 549.9 Z" />
+          <path d="M 583.3 583.9 L 584.1 586.9 L 584.9 589.8 L 585.5 592.7 L 585.9 595.6 L 586.3 598.5 L 586.6 601.3 L 586.7 604.2 L 586.8 607.1 L 586.7 609.9 L 586.5 612.8 Q 590.1 615.6 594.0 613.2 L 594.0 610.1 L 593.9 606.9 L 593.7 603.8 L 593.3 600.7 L 592.9 597.5 L 592.3 594.4 L 591.6 591.3 L 590.8 588.2 L 589.9 585.1 L 588.8 582.1 Q 585.5 581.0 583.3 583.9 Z" />
+          <path d="M 581.3 635.6 L 579.6 639.8 L 577.6 644.1 L 575.5 648.3 L 573.1 652.6 L 570.5 656.8 L 567.7 661.1 L 564.7 665.4 L 561.6 669.8 L 558.3 674.1 L 555.0 678.4 Q 557.2 685.3 564.5 685.6 L 567.7 680.9 L 570.9 676.2 L 573.9 671.6 L 576.7 666.9 L 579.4 662.2 L 582.0 657.4 L 584.3 652.7 L 586.3 647.9 L 588.2 643.2 L 589.7 638.4 Q 586.7 634.1 581.3 635.6 Z" />
+          <path d="M 527.8 709.4 L 521.9 715.8 L 516.0 722.2 L 510.1 728.6 L 504.2 735.0 L 498.3 741.4 L 492.5 747.8 L 486.8 754.2 L 481.2 760.7 L 475.7 767.1 L 470.3 773.6 Q 473.2 783.7 484.0 784.4 L 489.0 777.9 L 494.0 771.3 L 499.3 764.8 L 504.6 758.2 L 510.1 751.6 L 515.6 745.0 L 521.2 738.4 L 526.8 731.8 L 532.4 725.2 L 538.1 718.6 Q 536.2 710.5 527.8 709.4 Z" />
+          <path d="M 438.0 817.9 L 432.6 826.8 L 427.6 835.8 L 422.9 844.9 L 418.7 854.0 L 414.9 863.1 L 411.6 872.3 L 408.6 881.5 L 406.1 890.8 L 403.9 900.1 L 402.2 909.4 Q 413.9 920.3 429.1 912.6 L 429.9 904.3 L 431.1 896.0 L 432.7 887.7 L 434.6 879.3 L 437.0 870.9 L 439.9 862.4 L 443.1 853.9 L 446.8 845.4 L 450.9 836.8 L 455.4 828.1 Q 450.4 816.9 438.0 817.9 Z" />
+          <path d="M 400.0 967.0 L 400.6 973.1 L 401.2 979.2 L 402.0 985.3 L 403.0 991.4 L 404.1 997.5 L 405.2 1003.6 L 406.6 1009.8 L 408.0 1015.9 L 409.5 1022.0 L 411.1 1027.7 Q 432.8 1034.9 447.6 1016.3 L 445.4 1010.6 L 443.5 1005.3 L 441.7 1000.0 L 439.9 994.8 L 438.3 989.5 L 436.8 984.2 L 435.4 978.9 L 434.2 973.6 L 433.0 968.3 L 432.0 963.0 Q 415.0 953.8 400.0 967.0 Z" />
+        </g>
+        <!-- Sun & Cloud -->
+        <circle cx="676" cy="316" r="146" fill="url(#iconSun)" />
+        <path
+          d="M 278 548 H 682 C 754 548 808 496 808 430 C 808 371 764 322 706 314 C 686 226 608 164 514 164 C 412 164 328 238 314 336 C 242 346 188 404 188 474 C 188 518 226 548 278 548 Z"
+          fill="url(#iconCloud)"
+        />
+      </g>
+    </g>
+    <rect x="76" y="102" width="116" height="116" rx="28" fill="none" stroke="#FFFFFF" stroke-opacity="0.24" stroke-width="2" />
+  </g>
+
+  <text
+    x="76"
+    y="296"
+    fill="#FFFFFF"
+    font-family="Noto Sans, DejaVu Sans, sans-serif"
+    font-size="66"
+    font-weight="800"
+    letter-spacing="-1.2"
+  >Trip Weather</text>
+
+  <text
+    x="76"
+    y="348"
+    fill="#CFE3FA"
+    font-family="Noto Sans, DejaVu Sans, sans-serif"
+    font-size="25"
+    font-weight="500"
+  >Forecast along your actual drive time</text>
+
+  <!-- Feature pills -->
+  <g transform="translate(76, 392)">
+    <rect x="0" y="0" width="206" height="44" rx="22" fill="#FFFFFF" fill-opacity="0.14" stroke="#FFFFFF" stroke-opacity="0.22" />
+    <circle cx="24" cy="22" r="5.5" fill="#79C7FF" />
+    <text x="40" y="27.5" fill="#EDF4FC" font-family="Noto Sans, DejaVu Sans, sans-serif" font-size="16" font-weight="700">Living Sky Timeline</text>
+
+    <rect x="220" y="0" width="196" height="44" rx="22" fill="#FFFFFF" fill-opacity="0.14" stroke="#FFFFFF" stroke-opacity="0.22" />
+    <circle cx="244" cy="22" r="5.5" fill="#FFC738" />
+    <text x="260" y="27.5" fill="#EDF4FC" font-family="Noto Sans, DejaVu Sans, sans-serif" font-size="16" font-weight="700">Sun Glare &amp; Wind</text>
+
+    <rect x="0" y="58" width="234" height="44" rx="22" fill="#FFFFFF" fill-opacity="0.14" stroke="#FFFFFF" stroke-opacity="0.22" />
+    <circle cx="24" cy="80" r="5.5" fill="#6EE7B7" />
+    <text x="40" y="85.5" fill="#EDF4FC" font-family="Noto Sans, DejaVu Sans, sans-serif" font-size="16" font-weight="700">Best Departure Times</text>
+  </g>
+
+  <!-- Subtle domain watermark -->
+  <text
+    x="76"
+    y="556"
+    fill="#8BB8E8"
+    fill-opacity="0.88"
+    font-family="Noto Sans, DejaVu Sans, sans-serif"
+    font-size="17"
+    font-weight="600"
+    letter-spacing="0.3"
+  >trip-weather.lowork.dev</text>
+
+  <!-- Right column: Living Sky Card Preview -->
+  <g filter="url(#cardShadow)">
+    <rect x="648" y="86" width="480" height="458" rx="30" fill="#132235" stroke="#365375" stroke-width="1.5" />
+
+    <!-- Card header -->
+    <text x="678" y="128" fill="#80C0FF" font-family="Noto Sans, DejaVu Sans, sans-serif" font-size="13.5" font-weight="800" letter-spacing="1.4">SKY ALONG YOUR DRIVE</text>
+    <text x="678" y="154" fill="#EDF4FC" font-family="Noto Sans, DejaVu Sans, sans-serif" font-size="20" font-weight="800">Denver</text>
+    <path d="M 758 147 H 775 M 770 142 L 776 147 L 770 152" fill="none" stroke="#80C0FF" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" />
+    <text x="786" y="154" fill="#EDF4FC" font-family="Noto Sans, DejaVu Sans, sans-serif" font-size="20" font-weight="800">Moab · 354 mi</text>
+
+    <!-- Living Sky Ribbon -->
+    <g clip-path="url(#ribbonClip)">
+      <rect x="676" y="168" width="424" height="174" fill="url(#ribbonSky)" />
+      <rect x="676" y="168" width="424" height="174" fill="url(#ribbonFade)" />
+
+      <!-- Active focus column around the Rain stop -->
+      <rect x="832" y="180" width="114" height="132" rx="16" fill="#0D1E33" fill-opacity="0.28" stroke="#FFFFFF" stroke-opacity="0.34" stroke-width="1.2" />
+
+      <!-- Stop 1: Sunny 68° -->
+      <circle cx="746" cy="226" r="19" fill="#FFD44D" />
+      <text x="746" y="270" text-anchor="middle" fill="#FFFFFF" font-family="Noto Sans, DejaVu Sans, sans-serif" font-size="21" font-weight="800">68°</text>
+      <text x="746" y="292" text-anchor="middle" fill="#E0F2FE" font-family="Noto Sans, DejaVu Sans, sans-serif" font-size="12.5" font-weight="700">Start · 1:00 PM</text>
+
+      <!-- Stop 2: Rain 54° -->
+      <path d="M 862 236 H 910 C 918 236 924 230 924 222 C 924 215 919 209 912 208 C 910 198 900 190 890 190 C 878 190 868 199 866 210 C 858 211 852 218 852 226 C 852 232 856 236 862 236 Z" fill="#E2EEFA" />
+      <line x1="873" y1="243" x2="869" y2="253" stroke="#7DD3FC" stroke-width="3.4" stroke-linecap="round" />
+      <line x1="889" y1="243" x2="885" y2="253" stroke="#7DD3FC" stroke-width="3.4" stroke-linecap="round" />
+      <line x1="905" y1="243" x2="901" y2="253" stroke="#7DD3FC" stroke-width="3.4" stroke-linecap="round" />
+      <text x="889" y="278" text-anchor="middle" fill="#FFFFFF" font-family="Noto Sans, DejaVu Sans, sans-serif" font-size="21" font-weight="800">54°</text>
+      <text x="889" y="298" text-anchor="middle" fill="#BAE6FD" font-family="Noto Sans, DejaVu Sans, sans-serif" font-size="12.5" font-weight="700">65% rain</text>
+
+      <!-- Stop 3: Golden sunset 64° -->
+      <circle cx="1034" cy="226" r="17" fill="#FFBE4D" />
+      <rect x="996" y="178" width="76" height="23" rx="11.5" fill="#0F1E2E" fill-opacity="0.58" />
+      <text x="1034" y="194" text-anchor="middle" fill="#FFFFFF" font-family="Noto Sans, DejaVu Sans, sans-serif" font-size="11.5" font-weight="700">Sunset</text>
+      <text x="1034" y="270" text-anchor="middle" fill="#FFFFFF" font-family="Noto Sans, DejaVu Sans, sans-serif" font-size="21" font-weight="800">64°</text>
+      <text x="1034" y="292" text-anchor="middle" fill="#FFF7ED" font-family="Noto Sans, DejaVu Sans, sans-serif" font-size="12.5" font-weight="700">Arrive · 6:35 PM</text>
+
+      <!-- Bottom interactive scrub track + thumb -->
+      <line x1="704" y1="326" x2="1072" y2="326" stroke="#FFFFFF" stroke-opacity="0.32" stroke-width="3.5" stroke-linecap="round" />
+      <line x1="704" y1="326" x2="889" y2="326" stroke="#FFFFFF" stroke-opacity="0.92" stroke-width="3.5" stroke-linecap="round" />
+      <circle cx="889" cy="326" r="7" fill="#FFFFFF" stroke="#0F1E2E" stroke-width="2.5" />
+    </g>
+
+    <!-- Plain-English callout preview pills -->
+    <rect x="676" y="362" width="424" height="68" rx="16" fill="#3A3020" stroke="#746140" />
+    <circle cx="702" cy="396" r="9.5" fill="#F59E0B" />
+    <text x="724" y="391" fill="#F7CC84" font-family="Noto Sans, DejaVu Sans, sans-serif" font-size="16" font-weight="800">Wet stretch around Mile 142</text>
+    <text x="724" y="413" fill="#D9C5A0" font-family="Noto Sans, DejaVu Sans, sans-serif" font-size="13.5" font-weight="500">65% rain chance · Gusts up to 24 mph</text>
+
+    <rect x="676" y="446" width="424" height="68" rx="16" fill="#153729" stroke="#32684D" />
+    <circle cx="702" cy="480" r="9.5" fill="#34D399" />
+    <text x="724" y="475" fill="#91E4BA" font-family="Noto Sans, DejaVu Sans, sans-serif" font-size="16" font-weight="800">Leaving 2h later looks smoother</text>
+    <text x="724" y="497" fill="#B6E8CE" font-family="Noto Sans, DejaVu Sans, sans-serif" font-size="13.5" font-weight="500">Drops peak rain from 65% to 20% · Score 91/100</text>
+  </g>
+</svg>
