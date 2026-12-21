@@ -1,11 +1,13 @@
 import React, { useState } from 'react';
 import * as Haptics from 'expo-haptics';
+import { Maximize2 } from 'lucide-react-native';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import Svg, { Circle, G, Line, Polyline, Rect, Text as SvgText } from 'react-native-svg';
 import {
   colorForMapLayer,
   formatTemp,
   formatTime,
+  getMapLayerLegend,
   type MapLayer,
   type RouteWeather,
   type UnitSystem,
@@ -19,6 +21,9 @@ type RouteMapProps = {
   layer: MapLayer;
   onChangeLayer: (layer: MapLayer) => void;
   units: UnitSystem;
+  mapHeight?: number;
+  showLegend?: boolean;
+  onExpand?: () => void;
 };
 
 const LAYERS: Array<{ id: MapLayer; label: string }> = [
@@ -40,11 +45,15 @@ export function RouteMap({
   layer,
   onChangeLayer,
   units,
+  mapHeight = 220,
+  showLegend = false,
+  onExpand,
 }: RouteMapProps) {
   const { styles, colors, isDark } = useStyles();
   const [width, setWidth] = useState(320);
-  const height = 220;
+  const height = mapHeight;
   const pad = 28;
+  const legend = getMapLayerLegend(layer, units);
 
   const coords = route.geometry.length >= 2 ? route.geometry : route.points;
   const lats = coords.map((c) => c.lat);
@@ -109,28 +118,43 @@ export function RouteMap({
   return (
     <View style={styles.card}>
       <View style={styles.header}>
-        <View>
+        <View style={styles.headerCopy}>
           <Text style={styles.title}>Route map</Text>
-          <Text style={styles.sub}>
+          <Text style={styles.sub} numberOfLines={1}>
             {selected.label} · {formatTime(selected.eta)} · {formatTemp(selected.temperature, units)}
           </Text>
         </View>
-        <View style={styles.toggleRow}>
-          {LAYERS.map((opt) => (
-            <Pressable
-              key={opt.id}
-              style={[styles.toggleBtn, layer === opt.id && styles.toggleBtnActive]}
-              onPress={() => {
-                onChangeLayer(opt.id);
-                void Haptics.selectionAsync();
-              }}
-            >
-              <Text style={[styles.toggleText, layer === opt.id && styles.toggleTextActive]}>
-                {opt.label}
-              </Text>
-            </Pressable>
-          ))}
-        </View>
+        {onExpand ? (
+          <Pressable
+            style={styles.expandBtn}
+            onPress={() => {
+              void Haptics.selectionAsync();
+              onExpand();
+            }}
+            accessibilityRole="button"
+            accessibilityLabel="Expand route map"
+          >
+            <Maximize2 size={12} color={colors.accent} />
+            <Text style={styles.expandBtnText}>Expand</Text>
+          </Pressable>
+        ) : null}
+      </View>
+
+      <View style={styles.toggleRow}>
+        {LAYERS.map((opt) => (
+          <Pressable
+            key={opt.id}
+            style={[styles.toggleBtn, layer === opt.id && styles.toggleBtnActive]}
+            onPress={() => {
+              onChangeLayer(opt.id);
+              void Haptics.selectionAsync();
+            }}
+          >
+            <Text style={[styles.toggleText, layer === opt.id && styles.toggleTextActive]}>
+              {opt.label}
+            </Text>
+          </Pressable>
+        ))}
       </View>
 
       <View
@@ -220,7 +244,7 @@ export function RouteMap({
 
           {/* Origin & Destination labels */}
           <SvgText
-            x={Math.max(32, Math.min(width - 32, startProj.x))}
+            x={Math.max(46, Math.min(width - 46, startProj.x))}
             y={Math.max(16, startProj.y - 12)}
             textAnchor="middle"
             fontSize="10"
@@ -230,7 +254,7 @@ export function RouteMap({
             {route.fromLabel.split(',')[0]}
           </SvgText>
           <SvgText
-            x={Math.max(32, Math.min(width - 32, endProj.x))}
+            x={Math.max(46, Math.min(width - 46, endProj.x))}
             y={Math.min(height - 8, endProj.y + 18)}
             textAnchor="middle"
             fontSize="10"
@@ -241,6 +265,20 @@ export function RouteMap({
           </SvgText>
         </Svg>
       </View>
+
+      {showLegend ? (
+        <View style={styles.legendWrap}>
+          <Text style={styles.legendTitle}>{legend.title}</Text>
+          <View style={styles.legendRow}>
+            {legend.stops.map((stop) => (
+              <View key={stop.label} style={styles.legendItem}>
+                <View style={[styles.legendSwatch, { backgroundColor: stop.color }]} />
+                <Text style={styles.legendLabel}>{stop.label}</Text>
+              </View>
+            ))}
+          </View>
+        </View>
+      ) : null}
     </View>
   );
 }
@@ -257,8 +295,12 @@ const useStyles = createThemedStyles((colors) => StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    marginBottom: 12,
+    marginBottom: 10,
     gap: 8,
+  },
+  headerCopy: {
+    flex: 1,
+    minWidth: 0,
   },
   title: {
     fontSize: 16,
@@ -270,23 +312,42 @@ const useStyles = createThemedStyles((colors) => StyleSheet.create({
     color: colors.muted,
     marginTop: 1,
   },
+  expandBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    borderRadius: 999,
+    backgroundColor: colors.raised,
+    borderWidth: 1,
+    borderColor: colors.infoBorder,
+  },
+  expandBtnText: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: colors.accent,
+  },
   toggleRow: {
     flexDirection: 'row',
     backgroundColor: colors.track,
     borderRadius: 10,
     padding: 3,
     gap: 2,
+    marginBottom: 10,
   },
   toggleBtn: {
+    flex: 1,
     paddingHorizontal: 8,
-    paddingVertical: 5,
+    paddingVertical: 6,
     borderRadius: 7,
+    alignItems: 'center',
   },
   toggleBtnActive: {
     backgroundColor: colors.surface,
   },
   toggleText: {
-    fontSize: 11,
+    fontSize: 12,
     fontWeight: '700',
     color: colors.muted,
   },
@@ -298,5 +359,36 @@ const useStyles = createThemedStyles((colors) => StyleSheet.create({
     overflow: 'hidden',
     borderWidth: 1,
     borderColor: colors.grid,
+  },
+  legendWrap: {
+    marginTop: 10,
+    gap: 6,
+  },
+  legendTitle: {
+    fontSize: 11,
+    fontWeight: '700',
+    color: colors.muted,
+    textTransform: 'uppercase',
+    letterSpacing: 0.4,
+  },
+  legendRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 10,
+  },
+  legendItem: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+  },
+  legendSwatch: {
+    width: 10,
+    height: 10,
+    borderRadius: 5,
+  },
+  legendLabel: {
+    fontSize: 11,
+    fontWeight: '700',
+    color: colors.secondary,
   },
 }));

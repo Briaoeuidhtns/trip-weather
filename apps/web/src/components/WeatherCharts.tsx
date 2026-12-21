@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { ChevronRight } from 'lucide-react';
 import {
   Area,
   AreaChart,
@@ -18,6 +19,7 @@ type WeatherChartsProps = {
   points: WeatherPoint[];
   selectedIndex: number;
   units: UnitSystem;
+  onExpand?: () => void;
 };
 
 type ChartTab = 'temp' | 'precip' | 'sun' | 'wind';
@@ -29,7 +31,7 @@ const TABS: Array<{ id: ChartTab; label: string }> = [
   { id: 'wind', label: 'Wind & Gusts' },
 ];
 
-export default function WeatherCharts({ points, selectedIndex, units }: WeatherChartsProps) {
+export default function WeatherCharts({ points, selectedIndex, units, onExpand }: WeatherChartsProps) {
   const [activeTab, setActiveTab] = useState<ChartTab>('temp');
 
   const data = points.map((p) => ({
@@ -67,19 +69,27 @@ export default function WeatherCharts({ points, selectedIndex, units }: WeatherC
           <h3>Forecast curves</h3>
           <p className="card-sub">Aligned to your estimated arrival time at every stop</p>
         </div>
-        <div className="pill-toggle" role="tablist" aria-label="Chart view">
-          {TABS.map((tab) => (
-            <button
-              key={tab.id}
-              type="button"
-              role="tab"
-              aria-selected={activeTab === tab.id}
-              className={`pill-toggle-btn${activeTab === tab.id ? ' is-active' : ''}`}
-              onClick={() => setActiveTab(tab.id)}
-            >
-              {tab.label}
+        <div className="card-header-actions">
+          <div className="pill-toggle" role="tablist" aria-label="Chart view">
+            {TABS.map((tab) => (
+              <button
+                key={tab.id}
+                type="button"
+                role="tab"
+                aria-selected={activeTab === tab.id}
+                className={`pill-toggle-btn${activeTab === tab.id ? ' is-active' : ''}`}
+                onClick={() => setActiveTab(tab.id)}
+              >
+                {tab.label}
+              </button>
+            ))}
+          </div>
+          {onExpand ? (
+            <button type="button" className="expand-pill-btn" onClick={onExpand}>
+              <span>All 4 curves</span>
+              <ChevronRight size={14} />
             </button>
-          ))}
+          ) : null}
         </div>
       </div>
 

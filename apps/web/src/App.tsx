@@ -1,6 +1,5 @@
-import { lazy, Suspense, type FormEvent, useEffect, useMemo, useState } from 'react';
-import { keepPreviousData, useQuery } from '@tanstack/react-query';
-import { useNavigate, useSearch } from '@tanstack/react-router';
+import { lazy, Suspense, type FormEvent, useEffect, useState } from 'react';
+import { Link, useNavigate } from '@tanstack/react-router';
 import {
   AlertTriangle,
   ArrowLeftRight,
@@ -20,11 +19,9 @@ import {
 } from 'lucide-react';
 import {
   buildGoogleMapsNavUrl,
-  buildRouteWeather,
   currentDateTimeLocal,
   distanceFromStartMiles,
   DRIVING_SCORE_EXPLANATION,
-  evaluateRouteAtDeparture,
   FAR_FROM_START_MILES,
   formatDateTimeLocal,
   formatDayTime,
@@ -37,18 +34,16 @@ import {
   formatTime,
   formatVisibility,
   labelPlace,
-  msUntilNextMinute,
-  parseDateTimeLocal,
   parseGoogleMapsUrl,
   searchLocations,
   type GeocodeResult,
-  type MapLayer,
   type UnitSystem,
 } from '@trip-weather/core';
 import { LivingSkyRibbon } from './components/LivingSkyRibbon';
 import { RouteMap } from './components/RouteMap';
 import { WeatherGlyph } from './components/WeatherGlyph';
 import { WindshieldCompass } from './components/WindshieldCompass';
+import { useTrip } from './state/TripContext';
 
 const WeatherCharts = lazy(() => import('./components/WeatherCharts'));
 
@@ -60,154 +55,64 @@ const SAMPLE_DRIVES = [
   { label: 'San Francisco → Lake Tahoe', from: 'San Francisco, CA', to: 'South Lake Tahoe, CA' },
 ];
 
-type AppSearch = {
-  from?: string;
-  to?: string;
-  departAt?: string;
-  units?: UnitSystem;
-};
-
-export function validateAppSearch(search: Record<string, unknown>): AppSearch {
-  return {
-    from: stringSearchParam(search.from),
-    to: stringSearchParam(search.to),
-    departAt: stringSearchParam(search.departAt),
-    units: search.units === 'metric' ? 'metric' : search.units === 'imperial' ? 'imperial' : undefined,
-  };
-}
-
 export default function App() {
-  const search = useSearch({ from: '/' });
-  const navigate = useNavigate({ from: '/' });
+  const navigate = useNavigate();
+  const {
+    search,
+    submittedRoute,
+    autoDepartAtValue,
+    activeRoute,
+    selectedIndex,
+    selectedPoint,
+    setSelectedIndex,
+    previewOffsetHours,
+    setPreviewOffsetHours,
+    mapLayer,
+    setMapLayer,
+    units,
+    setUnits,
+    planTrip: navigateToTrip,
+    commitPreviewDeparture,
+    error,
+    isPlanning,
+    showSkeleton,
+    userCoord,
+    setUserCoord,
+    hasResolvedInitialLocation,
+  } = useTrip();
 
   const [from, setFrom] = useState(search.from ?? '');
   const [to, setTo] = useState(search.to ?? '');
-  const [departAt, setDepartAt] = useState(search.departAt ?? currentDateTimeLocal());
+  const [departAt, setDepartAt] = useState(search.departAt ?? autoDepartAtValue);
   const [hasChangedDepartAt, setHasChangedDepartAt] = useState(search.departAt !== undefined);
-  const [units, setUnits] = useState<UnitSystem>(search.units ?? 'imperial');
   const [locatingField, setLocatingField] = useState<'from' | 'to' | null>(null);
-  const [userCoord, setUserCoord] = useState<{ lat: number; lon: number; label: string } | null>(null);
-  const [selectedIndex, setSelectedIndex] = useState(0);
-  const [mapLayer, setMapLayer] = useState<MapLayer>('temp');
-  const [previewOffsetHours, setPreviewOffsetHours] = useState(0);
   const [showScoreTooltip, setShowScoreTooltip] = useState(false);
   const [importNotice, setImportNotice] = useState('');
   const [farWarning, setFarWarning] = useState<{ milesAway: number; currentLabel: string } | null>(null);
 
-  const submittedRoute =
-    search.from && search.to
-      ? {
-          from: search.from,
-          to: search.to,
-          departAt: search.departAt ?? departAt,
-          autoDepartAt: search.departAt === undefined,
-        }
-      : null;
-
-  const routeWeatherKey = submittedRoute
-    ? ['route-weather', submittedRoute.from, submittedRoute.to, submittedRoute.autoDepartAt ? 'auto' : submittedRoute.departAt]
-    : ['route-weather'];
-
-  const routeWeatherQuery = useQuery({
-    queryKey: routeWeatherKey,
-    queryFn: async () => {
-      if (!submittedRoute) throw new Error('Route search is missing.');
-      return buildRouteWeather(
-        submittedRoute.from,
-        submittedRoute.to,
-        parseDateTimeLocal(submittedRoute.departAt),
-        units,
-      );
-    },
-    enabled: submittedRoute !== null,
-    placeholderData: keepPreviousData,
-    staleTime: 10 * 60_000,
-  });
-
-  // Locally re-evaluate when user clicks a "Best time to leave" offset or switches units (zero network calls!)
-  const activeRoute = useMemo(() => {
-    const raw = routeWeatherQuery.data;
-    if (!raw) return null;
-    if (previewOffsetHours === 0) {
-      return evaluateRouteAtDeparture(raw.base, raw.departAt, units);
-    }
-    const shifted = new Date(raw.departAt.getTime() + previewOffsetHours * 3_600_000);
-    return evaluateRouteAtDeparture(raw.base, shifted, units);
-  }, [previewOffsetHours, routeWeatherQuery.data, units]);
-
-  const error = routeWeatherQuery.error instanceof Error ? routeWeatherQuery.error.message : '';
-  const isAutoRefresh = Boolean(
-    submittedRoute?.autoDepartAt && activeRoute && routeWeatherQuery.isFetching && !routeWeatherQuery.isPlaceholderData,
-  );
-  const isPlanning = routeWeatherQuery.isFetching && !isAutoRefresh;
-  const showSkeleton = routeWeatherQuery.isPlaceholderData && routeWeatherQuery.isFetching;
-
   useEffect(() => {
     if (search.from !== undefined) setFrom(search.from);
     if (search.to !== undefined) setTo(search.to);
-    setDepartAt(search.departAt ?? currentDateTimeLocal());
+    setDepartAt(search.departAt ?? autoDepartAtValue);
     setHasChangedDepartAt(search.departAt !== undefined);
-    if (search.units) setUnits(search.units);
-    setPreviewOffsetHours(0);
-    setSelectedIndex(0);
     setFarWarning(null);
-  }, [search.departAt, search.from, search.to, search.units]);
+  }, [search.departAt, search.from, search.to]);
 
   // Default `From` to current location on load when no URL origin is provided
   useEffect(() => {
-    if (!canUseGeolocation()) return;
-    navigator.geolocation.getCurrentPosition(
-      (position) => {
-        const { latitude, longitude } = position.coords;
-        const label = `Current location (${latitude.toFixed(4)}, ${longitude.toFixed(4)})`;
-        setUserCoord({ lat: latitude, lon: longitude, label });
-        if (!search.from) {
-          setFrom((prev) => (prev.trim().length === 0 ? label : prev));
-        }
-      },
-      () => {
-        if (!search.from) {
-          setFrom((prev) => (prev.trim().length === 0 ? DEFAULT_FROM : prev));
-        }
-      },
-      { timeout: 6000 },
-    );
-  }, []);
+    if (!hasResolvedInitialLocation || search.from) return;
+    const fallback = userCoord?.label ?? DEFAULT_FROM;
+    setFrom((prev) => (prev.trim().length === 0 ? fallback : prev));
+  }, [hasResolvedInitialLocation, search.from, userCoord]);
 
   useEffect(() => {
     if (hasChangedDepartAt) return;
-    const updateDepartAt = () => setDepartAt(currentDateTimeLocal());
-    updateDepartAt();
-    let interval: number | undefined;
-    const timeout = window.setTimeout(() => {
-      updateDepartAt();
-      interval = window.setInterval(updateDepartAt, 60_000);
-    }, msUntilNextMinute());
-
-    return () => {
-      window.clearTimeout(timeout);
-      if (interval !== undefined) window.clearInterval(interval);
-    };
-  }, [hasChangedDepartAt]);
-
-  // Clamp selectedIndex if point count changes
-  useEffect(() => {
-    if (activeRoute && selectedIndex >= activeRoute.points.length) {
-      setSelectedIndex(0);
-    }
-  }, [activeRoute, selectedIndex]);
+    setDepartAt(autoDepartAtValue);
+  }, [autoDepartAtValue, hasChangedDepartAt]);
 
   function planTrip(nextFrom: string, nextTo: string, nextDepartAt?: string, nextUnits: UnitSystem = units) {
-    setPreviewOffsetHours(0);
     setImportNotice('');
-    void navigate({
-      search: {
-        from: nextFrom.trim(),
-        to: nextTo.trim(),
-        departAt: nextDepartAt,
-        units: nextUnits === 'metric' ? 'metric' : undefined,
-      },
-    });
+    navigateToTrip(nextFrom, nextTo, nextDepartAt, nextUnits);
   }
 
   function submit(event: FormEvent) {
@@ -278,20 +183,6 @@ export default function App() {
     }
   }
 
-  function toggleUnits(next: UnitSystem) {
-    setUnits(next);
-    if (submittedRoute) {
-      void navigate({
-        search: {
-          ...search,
-          units: next === 'metric' ? 'metric' : undefined,
-        },
-        replace: true,
-      });
-    }
-  }
-
-  const selectedPoint = activeRoute ? activeRoute.points[selectedIndex] ?? activeRoute.points[0] : null;
   const googleMapsUrl = activeRoute ? buildGoogleMapsNavUrl(activeRoute, { startNavigation: true }) : null;
 
   return (
@@ -312,14 +203,14 @@ export default function App() {
             <button
               type="button"
               className={units === 'imperial' ? 'is-active' : undefined}
-              onClick={() => toggleUnits('imperial')}
+              onClick={() => setUnits('imperial')}
             >
               °F
             </button>
             <button
               type="button"
               className={units === 'metric' ? 'is-active' : undefined}
-              onClick={() => toggleUnits('metric')}
+              onClick={() => setUnits('metric')}
             >
               °C
             </button>
@@ -518,12 +409,7 @@ export default function App() {
                   <button
                     type="button"
                     className="commit-shift-btn"
-                    onClick={() => {
-                      const next = formatDateTimeLocal(activeRoute.departAt);
-                      setHasChangedDepartAt(true);
-                      setDepartAt(next);
-                      planTrip(from, to, next, units);
-                    }}
+                    onClick={commitPreviewDeparture}
                   >
                     Lock in {formatTime(activeRoute.departAt)} departure
                   </button>
@@ -536,11 +422,13 @@ export default function App() {
                     typeof callout.pointIndex === 'number' ||
                     typeof callout.recommendedOffsetHours === 'number';
                   const actionHint =
-                    typeof callout.pointIndex === 'number'
-                      ? 'View'
-                      : typeof callout.recommendedOffsetHours === 'number'
-                        ? 'Preview'
-                        : null;
+                    callout.kind === 'timing'
+                      ? '7-day'
+                      : callout.kind === 'rain' || callout.kind === 'wind' || callout.kind === 'glare'
+                        ? 'Map'
+                        : typeof callout.pointIndex === 'number'
+                          ? 'Details'
+                          : null;
                   return (
                     <button
                       key={callout.id}
@@ -548,10 +436,38 @@ export default function App() {
                       disabled={!isInteractive}
                       className={`callout-pill severity-${callout.severity}${isInteractive ? ' is-interactive' : ''}`}
                       onClick={() => {
-                        if (typeof callout.pointIndex === 'number') {
-                          setSelectedIndex(callout.pointIndex);
-                        } else if (typeof callout.recommendedOffsetHours === 'number') {
+                        if (callout.kind === 'timing' && typeof callout.recommendedOffsetHours === 'number') {
                           setPreviewOffsetHours(callout.recommendedOffsetHours);
+                          void navigate({
+                            to: '/departures',
+                            search: {
+                              ...search,
+                              offset: callout.recommendedOffsetHours === 0 ? undefined : callout.recommendedOffsetHours,
+                            },
+                          });
+                        } else if (typeof callout.pointIndex === 'number') {
+                          setSelectedIndex(callout.pointIndex);
+                          if (callout.kind === 'rain' || callout.kind === 'wind' || callout.kind === 'glare') {
+                            const nextLayer = callout.kind === 'rain' ? 'precip' : callout.kind;
+                            setMapLayer(nextLayer);
+                            void navigate({
+                              to: '/map',
+                              search: {
+                                ...search,
+                                stop: callout.pointIndex === 0 ? undefined : callout.pointIndex,
+                                layer: nextLayer,
+                              },
+                            });
+                          } else {
+                            void navigate({
+                              to: '/stops/$index',
+                              params: { index: String(callout.pointIndex) },
+                              search: {
+                                ...search,
+                                stop: callout.pointIndex === 0 ? undefined : callout.pointIndex,
+                              },
+                            });
+                          }
                         }
                       }}
                     >
@@ -610,7 +526,10 @@ export default function App() {
                       </span>
                     </span>
                   </div>
-                  <span className="card-sub">Instant preview — pick a departure time to compare conditions</span>
+                  <Link to="/departures" search={search} className="expand-pill-btn">
+                    <span>7-day planner</span>
+                    <ChevronRight size={14} />
+                  </Link>
                 </div>
                 <div className="timing-options">
                   {activeRoute.departureOptions.map((opt) => {
@@ -695,6 +614,22 @@ export default function App() {
                 </div>
 
                 <WindshieldCompass point={selectedPoint} units={units} />
+
+                <div className="spotlight-footer-actions">
+                  <Link
+                    to="/stops/$index"
+                    params={{ index: String(selectedIndex) }}
+                    search={search}
+                    className="secondary-action-btn"
+                  >
+                    <span>Stop details (±6h)</span>
+                    <ChevronRight size={14} />
+                  </Link>
+                  <Link to="/stops" search={search} className="secondary-action-btn">
+                    <span>All {activeRoute.points.length} stops</span>
+                    <ChevronRight size={14} />
+                  </Link>
+                </div>
               </article>
 
               <RouteMap
@@ -704,12 +639,18 @@ export default function App() {
                 layer={mapLayer}
                 onChangeLayer={setMapLayer}
                 units={units}
+                onExpand={() => void navigate({ to: '/map', search })}
               />
             </section>
 
             {/* Forecast Curves */}
             <Suspense fallback={<div className="card chart-fallback">Loading forecast curves...</div>}>
-              <WeatherCharts points={activeRoute.points} selectedIndex={selectedIndex} units={units} />
+              <WeatherCharts
+                points={activeRoute.points}
+                selectedIndex={selectedIndex}
+                units={units}
+                onExpand={() => void navigate({ to: '/charts', search })}
+              />
             </Suspense>
 
             {/* Clickable Stop-by-Stop Itinerary */}
@@ -717,8 +658,12 @@ export default function App() {
               <div className="card-header">
                 <div>
                   <h3>Stop-by-stop forecast</h3>
-                  <p className="card-sub">Click any row to highlight it on the sky timeline and map</p>
+                  <p className="card-sub">Click a row to highlight, or inspect any stop for ±6h local forecasts</p>
                 </div>
+                <Link to="/stops" search={search} className="expand-pill-btn">
+                  <span>Full roadbook</span>
+                  <ChevronRight size={14} />
+                </Link>
               </div>
               <div className="table-wrap">
                 <table className="itinerary-table">
@@ -731,6 +676,7 @@ export default function App() {
                       <th>Rain</th>
                       <th>Sun &amp; Glare</th>
                       <th>Wind</th>
+                      <th aria-label="Details" />
                     </tr>
                   </thead>
                   <tbody>
@@ -757,6 +703,18 @@ export default function App() {
                           {point.isDay ? `${point.sunDirection} · ${point.glareRisk}%` : 'Night'}
                         </td>
                         <td className="mono">{formatSpeed(point.windGusts, units)} gusts</td>
+                        <td>
+                          <Link
+                            to="/stops/$index"
+                            params={{ index: String(idx) }}
+                            search={{ ...search, stop: idx === 0 ? undefined : idx }}
+                            className="row-inspect-link"
+                            onClick={(e) => e.stopPropagation()}
+                          >
+                            <span>Inspect</span>
+                            <ChevronRight size={13} />
+                          </Link>
+                        </td>
                       </tr>
                     ))}
                   </tbody>
@@ -904,8 +862,4 @@ function LocationInput({
 
 function canUseGeolocation() {
   return typeof navigator !== 'undefined' && Boolean(navigator.geolocation);
-}
-
-function stringSearchParam(value: unknown) {
-  return typeof value === 'string' && value.trim() ? value.trim() : undefined;
 }

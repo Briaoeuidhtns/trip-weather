@@ -198,7 +198,7 @@ export function evaluateRouteAtDeparture(
   };
 }
 
-function buildPointsForDeparture(base: CachedRouteBase, departAt: Date): WeatherPoint[] {
+export function buildPointsForDeparture(base: CachedRouteBase, departAt: Date): WeatherPoint[] {
   const routePoints: RoutePoint[] = base.samplePoints.map((sample) => ({
     ...sample,
     eta: new Date(departAt.getTime() + sample.durationMinutes * 60_000),
@@ -207,6 +207,90 @@ function buildPointsForDeparture(base: CachedRouteBase, departAt: Date): Weather
   return routePoints.map((point, index) =>
     mergeWeather(point, base.forecasts[index], routePoints[index - 1]?.eta ?? point.eta),
   );
+}
+
+export type RouteScoreSummary = {
+  score: number;
+  peakPrecip: number;
+  avgPrecip: number;
+  peakGlare: number;
+  peakWind: number;
+  peakCrosswind: number;
+  freezingCount: number;
+  stormCount: number;
+  hasNightDriving: boolean;
+  minTemp: number;
+  maxTemp: number;
+  dominantKind: WeatherKind;
+  rainPenalty: number;
+  glarePenalty: number;
+  windPenalty: number;
+  freezePenalty: number;
+  stormPenalty: number;
+};
+
+export function scoreRoutePoints(points: WeatherPoint[]): RouteScoreSummary {
+  if (points.length === 0) {
+    return {
+      score: 100,
+      peakPrecip: 0,
+      avgPrecip: 0,
+      peakGlare: 0,
+      peakWind: 0,
+      peakCrosswind: 0,
+      freezingCount: 0,
+      stormCount: 0,
+      hasNightDriving: false,
+      minTemp: 0,
+      maxTemp: 0,
+      dominantKind: 'clear',
+      rainPenalty: 0,
+      glarePenalty: 0,
+      windPenalty: 0,
+      freezePenalty: 0,
+      stormPenalty: 0,
+    };
+  }
+
+  const peakPrecip = Math.max(...points.map((p) => p.precipitationProbability));
+  const avgPrecip = points.reduce((sum, p) => sum + p.precipitationProbability, 0) / points.length;
+  const peakGlare = Math.max(...points.map((p) => p.glareRisk));
+  const peakWind = Math.max(...points.map((p) => p.windGusts));
+  const peakCrosswind = Math.max(...points.map((p) => p.crosswindSpeed));
+  const freezingCount = points.filter((p) => p.freezingRisk).length;
+  const stormCount = points.filter((p) => p.weatherKind === 'storm' || p.weatherKind === 'snow').length;
+  const hasNightDriving = points.some((p) => !p.isDay);
+  const minTemp = Math.min(...points.map((p) => p.temperature));
+  const maxTemp = Math.max(...points.map((p) => p.temperature));
+
+  const rainPenalty = avgPrecip * 1.1 + peakPrecip * 0.6;
+  const glarePenalty = peakGlare * 0.35;
+  const windPenalty = Math.max(0, peakWind - 20) * 1.4;
+  const freezePenalty = freezingCount * 18;
+  const stormPenalty = stormCount * 22;
+
+  const penalty = rainPenalty + glarePenalty + windPenalty + freezePenalty + stormPenalty;
+  const score = Math.max(0, Math.min(100, Math.round(100 - penalty * 0.65)));
+
+  return {
+    score,
+    peakPrecip,
+    avgPrecip,
+    peakGlare,
+    peakWind: Math.round(peakWind),
+    peakCrosswind: Math.round(peakCrosswind),
+    freezingCount,
+    stormCount,
+    hasNightDriving,
+    minTemp: Math.round(minTemp),
+    maxTemp: Math.round(maxTemp),
+    dominantKind: pickDominantWeatherKind(points),
+    rainPenalty,
+    glarePenalty,
+    windPenalty,
+    freezePenalty,
+    stormPenalty,
+  };
 }
 
 function computeDepartureOptions(base: CachedRouteBase, selectedDepartAt: Date): DepartureOption[] {
@@ -220,36 +304,18 @@ function computeDepartureOptions(base: CachedRouteBase, selectedDepartAt: Date):
     }
 
     const points = buildPointsForDeparture(base, candidateDepart);
-    const peakPrecip = Math.max(...points.map((p) => p.precipitationProbability));
-    const avgPrecip = points.reduce((sum, p) => sum + p.precipitationProbability, 0) / points.length;
-    const peakGlare = Math.max(...points.map((p) => p.glareRisk));
-    const peakWind = Math.max(...points.map((p) => p.windGusts));
-    const freezingCount = points.filter((p) => p.freezingRisk).length;
-    const stormCount = points.filter((p) => p.weatherKind === 'storm' || p.weatherKind === 'snow').length;
-    const minTemp = Math.min(...points.map((p) => p.temperature));
-    const maxTemp = Math.max(...points.map((p) => p.temperature));
-
-    // Lower penalty score = smoother drive
-    const penalty =
-      avgPrecip * 1.1 +
-      peakPrecip * 0.6 +
-      peakGlare * 0.35 +
-      Math.max(0, peakWind - 20) * 1.4 +
-      freezingCount * 18 +
-      stormCount * 22;
-
-    const score = Math.max(0, Math.min(100, Math.round(100 - penalty * 0.65)));
+    const summary = scoreRoutePoints(points);
 
     const option: DepartureOption = {
       offsetHours,
       departAt: candidateDepart,
-      score,
-      peakPrecip,
-      peakGlare,
-      peakWind: Math.round(peakWind),
-      minTemp: Math.round(minTemp),
-      maxTemp: Math.round(maxTemp),
-      dominantKind: pickDominantWeatherKind(points),
+      score: summary.score,
+      peakPrecip: summary.peakPrecip,
+      peakGlare: summary.peakGlare,
+      peakWind: summary.peakWind,
+      minTemp: summary.minTemp,
+      maxTemp: summary.maxTemp,
+      dominantKind: summary.dominantKind,
       isRecommended: false,
     };
     return option;
@@ -268,7 +334,7 @@ function computeDepartureOptions(base: CachedRouteBase, selectedDepartAt: Date):
   return candidates;
 }
 
-function pickDominantWeatherKind(points: WeatherPoint[]): WeatherKind {
+export function pickDominantWeatherKind(points: WeatherPoint[]): WeatherKind {
   const priority: WeatherKind[] = ['storm', 'snow', 'rain', 'drizzle', 'fog', 'overcast', 'partly-cloudy', 'clear'];
   for (const kind of priority) {
     if (points.some((p) => p.weatherKind === kind)) {
@@ -666,7 +732,7 @@ async function fetchBatchedForecasts(points: Array<Omit<RoutePoint, 'eta'>>): Pr
   }));
 }
 
-function mergeWeather(point: RoutePoint, forecast: RawHourlySeries, segmentStart: Date): WeatherPoint {
+export function mergeWeather(point: RoutePoint, forecast: RawHourlySeries, segmentStart: Date): WeatherPoint {
   const hourIndex = closestUtcIndex(forecast.timeUtcMs, point.eta.getTime());
   const [segmentLow, segmentHigh] = temperatureRange(forecast, segmentStart, point.eta, hourIndex);
   const sun = solarPosition(point.lat, point.lon, point.eta);

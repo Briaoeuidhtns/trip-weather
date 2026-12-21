@@ -100,3 +100,47 @@ export function formatOffsetLabel(offsetHours: number): string {
   if (offsetHours === 0) return 'Selected';
   return offsetHours > 0 ? `+${offsetHours}h` : `${offsetHours}h`;
 }
+
+export function formatPrecipitation(inches: number, units: UnitSystem = 'imperial'): string {
+  if (units === 'metric') {
+    const mm = inches * 25.4;
+    if (mm < 0.1) return '0 mm';
+    return mm >= 10 ? `${Math.round(mm)} mm` : `${mm.toFixed(1)} mm`;
+  }
+  if (inches < 0.01) return '0 in';
+  return `${inches.toFixed(2)} in`;
+}
+
+export function formatSnowfall(inches: number, units: UnitSystem = 'imperial'): string {
+  if (units === 'metric') {
+    const cm = inches * 2.54;
+    if (cm < 0.1) return '0 cm';
+    return cm >= 10 ? `${Math.round(cm)} cm` : `${cm.toFixed(1)} cm`;
+  }
+  if (inches < 0.05) return '0 in';
+  return `${inches.toFixed(1)} in`;
+}
+
+export function formatCompassBearing(deg: number): string {
+  const normalized = ((deg % 360) + 360) % 360;
+  const dirs = ['N', 'NNE', 'NE', 'ENE', 'E', 'ESE', 'SE', 'SSE', 'S', 'SSW', 'SW', 'WSW', 'W', 'WNW', 'NW', 'NNW'];
+  const label = dirs[Math.round(normalized / 22.5) % 16];
+  return `${label} (${Math.round(normalized)}°)`;
+}
+
+export function formatShortDay(date: Date, referenceNow: Date = new Date()): string {
+  const startOfRef = new Date(referenceNow.getFullYear(), referenceNow.getMonth(), referenceNow.getDate()).getTime();
+  const startOfDate = new Date(date.getFullYear(), date.getMonth(), date.getDate()).getTime();
+  const diffDays = Math.round((startOfDate - startOfRef) / 86_400_000);
+  if (diffDays === 0) return 'Today';
+  if (diffDays === 1) return 'Tmrw';
+  return new Intl.DateTimeFormat(undefined, { weekday: 'short' }).format(date);
+}
+
+export function formatShortDate(date: Date): string {
+  return new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric' }).format(date);
+}
+
+export function formatHourShort(date: Date): string {
+  return new Intl.DateTimeFormat(undefined, { hour: 'numeric' }).format(date);
+}

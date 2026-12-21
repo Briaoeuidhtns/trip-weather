@@ -1,8 +1,7 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import DateTimePicker, { DateTimePickerAndroid } from '@react-native-community/datetimepicker';
 import * as Dialog from '@rn-primitives/dialog';
 import * as Popover from '@rn-primitives/popover';
-import { useQuery } from '@tanstack/react-query';
 import * as Haptics from 'expo-haptics';
 import * as Linking from 'expo-linking';
 import * as Location from 'expo-location';
@@ -11,7 +10,6 @@ import { useShareIntentContext } from 'expo-share-intent';
 import {
   ActivityIndicator,
   Alert,
-  AppState,
   Platform,
   Pressable,
   ScrollView,
@@ -45,10 +43,8 @@ import {
 } from 'lucide-react-native';
 import {
   buildGoogleMapsNavUrl,
-  buildRouteWeather,
   distanceFromStartMiles,
   DRIVING_SCORE_EXPLANATION,
-  evaluateRouteAtDeparture,
   FAR_FROM_START_MILES,
   formatDayTime,
   formatDistance,
@@ -61,11 +57,7 @@ import {
   labelPlace,
   resolveGoogleMapsShareUrl,
   searchLocations,
-  type CachedRouteBase,
   type GeocodeResult,
-  type MapLayer,
-  type SavedTrip,
-  type UnitSystem,
 } from '@trip-weather/core';
 import { DisclosureModal, type DisclosureKind } from '../src/components/DisclosureModal';
 import { DriveSettingsDialog } from '../src/components/DriveSettingsDialog';
@@ -75,23 +67,13 @@ import { RouteMap } from '../src/components/RouteMap';
 import { WeatherGlyph } from '../src/components/WeatherGlyph';
 import { WeatherSparkChart } from '../src/components/WeatherSparkChart';
 import { WindshieldCompass } from '../src/components/WindshieldCompass';
+import { useTrip } from '../src/state/TripContext';
 import { createThemedStyles } from '../src/theme';
 import {
   startCopilotSession,
   stopCopilotSession,
-  subscribeCopilotSession,
 } from '../src/services/copilotTask';
-import {
-  loadCopilotState,
-  loadDrivePreferences,
-  loadLastRouteBase,
-  loadSavedTrips,
-  loadUnits,
-  saveLastRouteBase,
-  saveTripsList,
-  saveUnits,
-  type PersistedCopilotState,
-} from '../src/services/storage';
+import { loadDrivePreferences } from '../src/services/storage';
 
 const SAMPLE_DRIVES = [
   { label: 'Denver → Moab', from: 'Denver, CO', to: 'Moab, UT' },
@@ -99,36 +81,45 @@ const SAMPLE_DRIVES = [
   { label: 'SF → Lake Tahoe', from: 'San Francisco, CA', to: 'South Lake Tahoe, CA' },
 ];
 
-type SubmittedTrip = {
-  from: string;
-  to: string;
-  waypoints: string[];
-  departAtMs: number;
-};
-
 export default function HomeScreen() {
   const { styles, colors, isDark } = useStyles();
   const router = useRouter();
   const { hasShareIntent, shareIntent, resetShareIntent } = useShareIntentContext();
+  const {
+    units,
+    toggleUnits: handleToggleUnits,
+    departAt,
+    setDepartAt,
+    submitTrip,
+    activeRoute,
+    offlineBase,
+    isUsingOfflineCache,
+    isFetching,
+    error: routeError,
+    selectedIndex,
+    selectedPoint,
+    setSelectedIndex,
+    previewOffsetHours,
+    setPreviewOffsetHours,
+    commitPreviewDeparture,
+    mapLayer,
+    setMapLayer,
+    savedTrips,
+    isSaved,
+    toggleSaveTrip: handleToggleSaveTrip,
+    removeSavedTrip: handleRemoveSavedTrip,
+    activeSession,
+  } = useTrip();
 
   const [from, setFrom] = useState('');
   const [to, setTo] = useState('');
   const [waypoints, setWaypoints] = useState<string[]>([]);
-  const [departAt, setDepartAt] = useState<Date>(() => new Date());
   const [showDatePicker, setShowDatePicker] = useState(false);
-  const [units, setUnits] = useState<UnitSystem>('imperial');
-  const [submitted, setSubmitted] = useState<SubmittedTrip | null>(null);
-  const [offlineBase, setOfflineBase] = useState<CachedRouteBase | null>(null);
-  const [savedTrips, setSavedTrips] = useState<SavedTrip[]>([]);
-  const [selectedIndex, setSelectedIndex] = useState(0);
-  const [mapLayer, setMapLayer] = useState<MapLayer>('temp');
-  const [previewOffsetHours, setPreviewOffsetHours] = useState(0);
   const [bannerText, setBannerText] = useState('');
   const [locatingField, setLocatingField] = useState<'from' | 'to' | null>(null);
   const [activeAutocomplete, setActiveAutocomplete] = useState<'from' | 'to' | null>(null);
   const [suggestions, setSuggestions] = useState<GeocodeResult[]>([]);
   const [isSearchingLocations, setIsSearchingLocations] = useState(false);
-  const [activeSession, setActiveSession] = useState<PersistedCopilotState | null>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [disclosureKind, setDisclosureKind] = useState<DisclosureKind | null>(null);
   const pendingDisclosureActionRef = React.useRef<(() => Promise<void>) | null>(null);
@@ -174,22 +165,9 @@ export default function HomeScreen() {
     }
   }
 
-  // Restore saved preferences, offline last trip, active Live Drive state, and default `From` to current GPS
+  // Default `From` to current GPS on first open
   useEffect(() => {
     void (async () => {
-      const [storedUnits, storedTrips, cachedBase, sessionState] = await Promise.all([
-        loadUnits(),
-        loadSavedTrips(),
-        loadLastRouteBase(),
-        loadCopilotState(),
-      ]);
-      setUnits(storedUnits);
-      setSavedTrips(storedTrips);
-      setActiveSession(sessionState);
-      if (cachedBase) {
-        setOfflineBase(cachedBase);
-      }
-
       setLocatingField('from');
       const current = await resolveCurrentLocation(true);
       setLocatingField(null);
@@ -197,29 +175,6 @@ export default function HomeScreen() {
         setFrom((prev) => (prev.trim().length === 0 ? current.label : prev));
       }
     })();
-
-    const syncLiveState = () => {
-      void Promise.all([loadLastRouteBase(), loadCopilotState()]).then(([nextBase, nextSession]) => {
-        if (nextBase) setOfflineBase(nextBase);
-        setActiveSession(nextSession);
-      });
-    };
-
-    const unsubSession = subscribeCopilotSession((nextState) => {
-      setActiveSession(nextState);
-      void loadLastRouteBase().then((nextBase) => {
-        if (nextBase) setOfflineBase(nextBase);
-      });
-    });
-    const appSub = AppState.addEventListener('change', (nextState) => {
-      if (nextState === 'active') {
-        syncLiveState();
-      }
-    });
-    return () => {
-      unsubSession();
-      appSub.remove();
-    };
   }, []);
 
   // Handle Google Maps Share Sheet imports (maps.app.goo.gl & full Google Maps URLs)
@@ -256,11 +211,8 @@ export default function HomeScreen() {
       setFrom(nextFrom || from);
       setTo(nextTo);
       setWaypoints(parsed.waypoints);
-      setDepartAt(now);
-      setPreviewOffsetHours(0);
-      setSelectedIndex(0);
       setBannerText('Imported route from Google Maps');
-      setSubmitted({
+      submitTrip({
         from: nextFrom || from,
         to: nextTo,
         waypoints: parsed.waypoints,
@@ -280,9 +232,7 @@ export default function HomeScreen() {
         setFrom(qFrom);
         setTo(qTo);
         setWaypoints([]);
-        setDepartAt(now);
-        setPreviewOffsetHours(0);
-        setSubmitted({ from: qFrom, to: qTo, waypoints: [], departAtMs: now.getTime() });
+        submitTrip({ from: qFrom, to: qTo, waypoints: [], departAtMs: now.getTime() });
       }
     };
 
@@ -291,7 +241,7 @@ export default function HomeScreen() {
     });
     const sub = Linking.addEventListener('url', ({ url }) => handleUrl(url));
     return () => sub.remove();
-  }, []);
+  }, [submitTrip]);
 
   // Debounced location autocomplete
   useEffect(() => {
@@ -330,45 +280,6 @@ export default function HomeScreen() {
     };
   }, [activeAutocomplete, from, to]);
 
-  const routeQuery = useQuery({
-    queryKey: submitted
-      ? ['route-weather', submitted.from, submitted.to, submitted.waypoints.join('|'), submitted.departAtMs]
-      : ['route-weather-idle'],
-    queryFn: async () => {
-      if (!submitted) throw new Error('Missing route');
-      const result = await buildRouteWeather(
-        submitted.from,
-        submitted.to,
-        new Date(submitted.departAtMs),
-        units,
-        submitted.waypoints,
-      );
-      await saveLastRouteBase(result.base);
-      setOfflineBase(result.base);
-      return result;
-    },
-    enabled: submitted !== null,
-    staleTime: 10 * 60_000,
-  });
-
-  // Active route: live query result, or offline cached fallback if user opens app in a mountain dead zone!
-  const activeRoute = useMemo(() => {
-    const base = routeQuery.data?.base ?? (submitted ? null : offlineBase);
-    if (!base) return null;
-    const baseDepart = routeQuery.data?.departAt ?? departAt;
-    const targetDepart =
-      previewOffsetHours === 0
-        ? baseDepart
-        : new Date(baseDepart.getTime() + previewOffsetHours * 3_600_000);
-    return evaluateRouteAtDeparture(base, targetDepart, units);
-  }, [departAt, offlineBase, previewOffsetHours, routeQuery.data, submitted, units]);
-
-  const selectedPoint = activeRoute ? activeRoute.points[selectedIndex] ?? activeRoute.points[0] : null;
-  const isSaved = Boolean(
-    activeRoute &&
-      savedTrips.some((t) => t.from === activeRoute.fromLabel && t.to === activeRoute.toLabel),
-  );
-
   function planTrip(nextFrom: string, nextTo: string, nextDepart: Date = departAt, nextWaypoints: string[] = []) {
     const trimmedFrom = nextFrom.trim();
     const trimmedTo = nextTo.trim();
@@ -378,14 +289,11 @@ export default function HomeScreen() {
     }
     hasUserEditedFromRef.current = true;
     setActiveAutocomplete(null);
-    setPreviewOffsetHours(0);
-    setSelectedIndex(0);
     setBannerText('');
     setFrom(trimmedFrom);
     setTo(trimmedTo);
     setWaypoints(nextWaypoints);
-    setDepartAt(nextDepart);
-    setSubmitted({
+    submitTrip({
       from: trimmedFrom,
       to: trimmedTo,
       waypoints: nextWaypoints,
@@ -410,42 +318,6 @@ export default function HomeScreen() {
     } finally {
       setLocatingField(null);
     }
-  }
-
-  async function handleToggleUnits() {
-    const next: UnitSystem = units === 'imperial' ? 'metric' : 'imperial';
-    setUnits(next);
-    await saveUnits(next);
-    void Haptics.selectionAsync();
-  }
-
-  async function handleToggleSaveTrip() {
-    if (!activeRoute) return;
-    let next: SavedTrip[];
-    if (isSaved) {
-      next = savedTrips.filter(
-        (t) => !(t.from === activeRoute.fromLabel && t.to === activeRoute.toLabel),
-      );
-    } else {
-      const newTrip: SavedTrip = {
-        id: `${Date.now()}`,
-        name: `${activeRoute.fromLabel.split(',')[0]} → ${activeRoute.toLabel.split(',')[0]}`,
-        from: activeRoute.fromLabel,
-        to: activeRoute.toLabel,
-        createdAtMs: Date.now(),
-      };
-      next = [newTrip, ...savedTrips].slice(0, 8);
-    }
-    setSavedTrips(next);
-    await saveTripsList(next);
-    void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-  }
-
-  async function handleRemoveSavedTrip(tripId: string) {
-    const next = savedTrips.filter((t) => t.id !== tripId);
-    setSavedTrips(next);
-    await saveTripsList(next);
-    void Haptics.selectionAsync();
   }
 
   async function confirmStartProximityAndRun(proceed: () => Promise<void>) {
@@ -589,21 +461,7 @@ export default function HomeScreen() {
   }
 
   function handleCommitPreviewDeparture() {
-    if (!activeRoute) return;
-    const committed = new Date(activeRoute.departAt);
-    setDepartAt(committed);
-    setPreviewOffsetHours(0);
-    setSubmitted((prev) =>
-      prev
-        ? { ...prev, departAtMs: committed.getTime() }
-        : {
-            from: from.trim() || activeRoute.fromLabel,
-            to: to.trim() || activeRoute.toLabel,
-            waypoints,
-            departAtMs: committed.getTime(),
-          },
-    );
-    void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+    commitPreviewDeparture(from, to, waypoints);
   }
 
   function applyQuickDepart(preset: 'now' | '+2h' | 'tomorrow8am') {
@@ -879,11 +737,11 @@ export default function HomeScreen() {
           </View>
 
           <Pressable
-            style={[styles.primaryBtn, routeQuery.isFetching && styles.primaryBtnDisabled]}
+            style={[styles.primaryBtn, isFetching && styles.primaryBtnDisabled]}
             onPress={() => planTrip(from, to, departAt, waypoints)}
-            disabled={routeQuery.isFetching}
+            disabled={isFetching}
           >
-            {routeQuery.isFetching ? (
+            {isFetching ? (
               <ActivityIndicator color="#FFFFFF" size="small" />
             ) : (
               <Text style={styles.primaryBtnText}>Check trip weather</Text>
@@ -925,14 +783,14 @@ export default function HomeScreen() {
           </View>
         ) : null}
 
-        {routeQuery.error instanceof Error ? (
+        {routeError ? (
           <View style={styles.errorBanner}>
-            <Text style={styles.errorText}>{routeQuery.error.message}</Text>
+            <Text style={styles.errorText}>{routeError.message}</Text>
           </View>
         ) : null}
 
         {/* Empty state when no trip planned or cached yet */}
-        {!activeRoute && !routeQuery.isFetching ? (
+        {!activeRoute && !isFetching ? (
           <View style={styles.emptyCard}>
             <Text style={styles.emptyTitle}>Pick a drive or share from Google Maps</Text>
             <Text style={styles.emptyBody}>
@@ -964,7 +822,7 @@ export default function HomeScreen() {
                 <Text style={styles.routeMeta}>
                   {formatDistance(activeRoute.totalMiles, units)} · {formatDuration(activeRoute.totalMinutes)} ·{' '}
                   {formatDayTime(activeRoute.departAt)}
-                  {!routeQuery.data && offlineBase ? ' (cached offline)' : ''}
+                  {isUsingOfflineCache ? ' (cached offline)' : ''}
                 </Text>
               </View>
               <Pressable style={styles.saveBtn} onPress={() => void handleToggleSaveTrip()}>
@@ -996,11 +854,13 @@ export default function HomeScreen() {
                 const isInteractive =
                   typeof c.pointIndex === 'number' || typeof c.recommendedOffsetHours === 'number';
                 const actionHint =
-                  typeof c.pointIndex === 'number'
-                    ? 'View'
-                    : typeof c.recommendedOffsetHours === 'number'
-                      ? 'Preview'
-                      : null;
+                  c.kind === 'timing'
+                    ? '7-day'
+                    : c.kind === 'rain' || c.kind === 'wind' || c.kind === 'glare'
+                      ? 'Map'
+                      : typeof c.pointIndex === 'number'
+                        ? 'Details'
+                        : null;
                 return (
                   <Pressable
                     key={c.id}
@@ -1013,11 +873,19 @@ export default function HomeScreen() {
                       c.severity === 'alert' && styles.calloutAlert,
                     ]}
                     onPress={() => {
-                      if (typeof c.pointIndex === 'number') setSelectedIndex(c.pointIndex);
-                      else if (typeof c.recommendedOffsetHours === 'number') {
-                        setPreviewOffsetHours(c.recommendedOffsetHours);
-                      }
                       void Haptics.selectionAsync();
+                      if (c.kind === 'timing' && typeof c.recommendedOffsetHours === 'number') {
+                        setPreviewOffsetHours(c.recommendedOffsetHours);
+                        router.push('/departures');
+                      } else if (typeof c.pointIndex === 'number') {
+                        setSelectedIndex(c.pointIndex);
+                        if (c.kind === 'rain' || c.kind === 'wind' || c.kind === 'glare') {
+                          setMapLayer(c.kind === 'rain' ? 'precip' : c.kind);
+                          router.push('/map');
+                        } else {
+                          router.push(`/stops/${c.pointIndex}`);
+                        }
+                      }
                     }}
                   >
                     <View style={styles.calloutTitleRow}>
@@ -1052,40 +920,53 @@ export default function HomeScreen() {
               <View style={styles.card}>
                 <View style={styles.sectionHeaderRow}>
                   <Text style={styles.sectionTitle}>Compare departure times</Text>
-                  <Popover.Root>
-                    <Popover.Trigger asChild>
-                      <Pressable
-                        style={styles.scoreInfoBtn}
-                        onPress={() => void Haptics.selectionAsync()}
-                        accessibilityRole="button"
-                        accessibilityLabel="What does the driving score mean?"
-                      >
-                        <Info size={13} color={colors.infoText} />
-                        <Text style={styles.scoreInfoBtnText}>Score info</Text>
-                      </Pressable>
-                    </Popover.Trigger>
-                    <Popover.Portal>
-                      <Popover.Overlay style={styles.popoverOverlay}>
-                        <Popover.Content
-                          side="bottom"
-                          align="end"
-                          sideOffset={6}
-                          avoidCollisions
-                          style={styles.popoverContent}
+                  <View style={styles.sectionHeaderActions}>
+                    <Popover.Root>
+                      <Popover.Trigger asChild>
+                        <Pressable
+                          style={styles.scoreInfoBtn}
+                          onPress={() => void Haptics.selectionAsync()}
+                          accessibilityRole="button"
+                          accessibilityLabel="What does the driving score mean?"
                         >
-                          <View style={styles.popoverHeader}>
-                            <Text style={styles.popoverTitle}>Driving score (0–100)</Text>
-                            <Popover.Close asChild>
-                              <Pressable hitSlop={8} accessibilityLabel="Dismiss score info">
-                                <X size={14} color={colors.muted} />
-                              </Pressable>
-                            </Popover.Close>
-                          </View>
-                          <Text style={styles.popoverBody}>{DRIVING_SCORE_EXPLANATION}</Text>
-                        </Popover.Content>
-                      </Popover.Overlay>
-                    </Popover.Portal>
-                  </Popover.Root>
+                          <Info size={13} color={colors.infoText} />
+                          <Text style={styles.scoreInfoBtnText}>Score</Text>
+                        </Pressable>
+                      </Popover.Trigger>
+                      <Popover.Portal>
+                        <Popover.Overlay style={styles.popoverOverlay}>
+                          <Popover.Content
+                            side="bottom"
+                            align="end"
+                            sideOffset={6}
+                            avoidCollisions
+                            style={styles.popoverContent}
+                          >
+                            <View style={styles.popoverHeader}>
+                              <Text style={styles.popoverTitle}>Driving score (0–100)</Text>
+                              <Popover.Close asChild>
+                                <Pressable hitSlop={8} accessibilityLabel="Dismiss score info">
+                                  <X size={14} color={colors.muted} />
+                                </Pressable>
+                              </Popover.Close>
+                            </View>
+                            <Text style={styles.popoverBody}>{DRIVING_SCORE_EXPLANATION}</Text>
+                          </Popover.Content>
+                        </Popover.Overlay>
+                      </Popover.Portal>
+                    </Popover.Root>
+
+                    <Pressable
+                      style={styles.expandChipBtn}
+                      onPress={() => {
+                        void Haptics.selectionAsync();
+                        router.push('/departures');
+                      }}
+                    >
+                      <Text style={styles.expandChipText}>7-day</Text>
+                      <ChevronRight size={13} color={colors.accent} />
+                    </Pressable>
+                  </View>
                 </View>
 
                 <ScrollView
@@ -1185,6 +1066,29 @@ export default function HomeScreen() {
               </View>
 
               <WindshieldCompass point={selectedPoint} units={units} />
+
+              <View style={styles.spotlightFooterRow}>
+                <Pressable
+                  style={styles.spotlightActionBtn}
+                  onPress={() => {
+                    void Haptics.selectionAsync();
+                    router.push(`/stops/${selectedIndex}`);
+                  }}
+                >
+                  <Text style={styles.spotlightActionText}>Stop details (±6h)</Text>
+                  <ChevronRight size={14} color={colors.accent} />
+                </Pressable>
+                <Pressable
+                  style={styles.spotlightActionBtn}
+                  onPress={() => {
+                    void Haptics.selectionAsync();
+                    router.push('/stops');
+                  }}
+                >
+                  <Text style={styles.spotlightActionText}>All {activeRoute.points.length} stops</Text>
+                  <ChevronRight size={14} color={colors.accent} />
+                </Pressable>
+              </View>
             </View>
 
             {/* Interactive Weather Route Map */}
@@ -1195,10 +1099,16 @@ export default function HomeScreen() {
               layer={mapLayer}
               onChangeLayer={setMapLayer}
               units={units}
+              onExpand={() => router.push('/map')}
             />
 
             {/* Native SVG Forecast Curves */}
-            <WeatherSparkChart points={activeRoute.points} selectedIndex={selectedIndex} units={units} />
+            <WeatherSparkChart
+              points={activeRoute.points}
+              selectedIndex={selectedIndex}
+              units={units}
+              onExpand={() => router.push('/charts')}
+            />
           </View>
         ) : null}
       </ScrollView>
@@ -1730,9 +1640,53 @@ const useStyles = createThemedStyles((colors) => StyleSheet.create({
   },
   sectionHeaderRow: {
     flexDirection: 'row',
+    flexWrap: 'wrap',
     alignItems: 'center',
     justifyContent: 'space-between',
     gap: 8,
+  },
+  sectionHeaderActions: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
+  expandChipBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 2,
+    paddingHorizontal: 9,
+    paddingVertical: 5,
+    borderRadius: 999,
+    backgroundColor: colors.raised,
+    borderWidth: 1,
+    borderColor: colors.infoBorder,
+  },
+  expandChipText: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: colors.accent,
+  },
+  spotlightFooterRow: {
+    flexDirection: 'row',
+    gap: 8,
+  },
+  spotlightActionBtn: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 3,
+    paddingVertical: 10,
+    paddingHorizontal: 10,
+    borderRadius: 12,
+    backgroundColor: colors.raised,
+    borderWidth: 1,
+    borderColor: colors.infoBorder,
+  },
+  spotlightActionText: {
+    fontSize: 12,
+    fontWeight: '800',
+    color: colors.accent,
   },
   sectionTitle: {
     fontSize: 15,

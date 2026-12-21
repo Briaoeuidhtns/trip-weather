@@ -1,10 +1,12 @@
 import { useEffect, useRef } from 'react';
 import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
+import { Maximize2 } from 'lucide-react';
 import {
   colorForMapLayer,
   formatTemp,
   formatTime,
+  getMapLayerLegend,
   type MapLayer,
   type RouteWeather,
   type UnitSystem,
@@ -17,6 +19,9 @@ type RouteMapProps = {
   layer: MapLayer;
   onChangeLayer: (layer: MapLayer) => void;
   units: UnitSystem;
+  fullHeight?: boolean;
+  showLegend?: boolean;
+  onExpand?: () => void;
 };
 
 const LAYER_OPTIONS: Array<{ id: MapLayer; label: string }> = [
@@ -33,11 +38,15 @@ export function RouteMap({
   layer,
   onChangeLayer,
   units,
+  fullHeight = false,
+  showLegend = false,
+  onExpand,
 }: RouteMapProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const mapRef = useRef<L.Map | null>(null);
   const overlayGroupRef = useRef<L.LayerGroup | null>(null);
   const lastRouteKeyRef = useRef<string>('');
+  const legend = getMapLayerLegend(layer, units);
 
   // Initialize Leaflet map once
   useEffect(() => {
@@ -45,7 +54,7 @@ export function RouteMap({
 
     const map = L.map(containerRef.current, {
       zoomControl: true,
-      scrollWheelZoom: false,
+      scrollWheelZoom: fullHeight,
       attributionControl: true,
     });
 
@@ -127,28 +136,49 @@ export function RouteMap({
   }, [layer, onSelectIndex, route, selectedIndex, units]);
 
   return (
-    <article className="card map-card">
+    <article className={`card map-card${fullHeight ? ' is-full-height' : ''}`}>
       <div className="card-header">
         <div>
           <h3>Route map</h3>
           <p className="card-sub">Colored by {layer} along each stretch</p>
         </div>
-        <div className="pill-toggle" role="tablist" aria-label="Map weather layer">
-          {LAYER_OPTIONS.map((opt) => (
-            <button
-              key={opt.id}
-              type="button"
-              role="tab"
-              aria-selected={layer === opt.id}
-              className={`pill-toggle-btn${layer === opt.id ? ' is-active' : ''}`}
-              onClick={() => onChangeLayer(opt.id)}
-            >
-              {opt.label}
+        <div className="card-header-actions">
+          <div className="pill-toggle" role="tablist" aria-label="Map weather layer">
+            {LAYER_OPTIONS.map((opt) => (
+              <button
+                key={opt.id}
+                type="button"
+                role="tab"
+                aria-selected={layer === opt.id}
+                className={`pill-toggle-btn${layer === opt.id ? ' is-active' : ''}`}
+                onClick={() => onChangeLayer(opt.id)}
+              >
+                {opt.label}
+              </button>
+            ))}
+          </div>
+          {onExpand ? (
+            <button type="button" className="expand-pill-btn" onClick={onExpand}>
+              <Maximize2 size={13} />
+              <span>Expand</span>
             </button>
-          ))}
+          ) : null}
         </div>
       </div>
-      <div ref={containerRef} className="leaflet-host" />
+      <div ref={containerRef} className={`leaflet-host${fullHeight ? ' is-tall' : ''}`} />
+      {showLegend ? (
+        <div className="map-legend-bar" aria-label={`${legend.title} legend`}>
+          <span className="map-legend-title">{legend.title}</span>
+          <div className="map-legend-stops">
+            {legend.stops.map((stop) => (
+              <span key={stop.label} className="map-legend-item">
+                <span className="map-legend-swatch" style={{ background: stop.color }} />
+                <span className="mono">{stop.label}</span>
+              </span>
+            ))}
+          </div>
+        </div>
+      ) : null}
     </article>
   );
 }

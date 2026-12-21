@@ -1,4 +1,6 @@
 import React, { useState } from 'react';
+import * as Haptics from 'expo-haptics';
+import { ChevronRight } from 'lucide-react-native';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import Svg, { Circle, Defs, Line, LinearGradient, Path, Stop } from 'react-native-svg';
 import { formatTime, toCelsius, type UnitSystem, type WeatherPoint } from '@trip-weather/core';
@@ -10,6 +12,7 @@ type WeatherSparkChartProps = {
   points: WeatherPoint[];
   selectedIndex: number;
   units: UnitSystem;
+  onExpand?: () => void;
 };
 
 const TABS: Array<{ id: MetricTab; label: string; color: string }> = [
@@ -19,7 +22,7 @@ const TABS: Array<{ id: MetricTab; label: string; color: string }> = [
   { id: 'wind', label: 'Gusts', color: '#8B5CF6' },
 ];
 
-export function WeatherSparkChart({ points, selectedIndex, units }: WeatherSparkChartProps) {
+export function WeatherSparkChart({ points, selectedIndex, units, onExpand }: WeatherSparkChartProps) {
   const { styles, colors, isDark } = useStyles();
   const [tab, setTab] = useState<MetricTab>('temp');
   const [width, setWidth] = useState(300);
@@ -68,11 +71,27 @@ export function WeatherSparkChart({ points, selectedIndex, units }: WeatherSpark
   return (
     <View style={styles.card}>
       <View style={styles.header}>
-        <Text style={styles.title}>Forecast curve</Text>
-        <Text style={[styles.valueBadge, { color: activeColor }]}>
-          {Math.round(activeCoord.val)}
-          {unitSuffix}
-        </Text>
+        <View style={styles.headerLeft}>
+          <Text style={styles.title}>Forecast curve</Text>
+          <Text style={[styles.valueBadge, { color: activeColor }]}>
+            {Math.round(activeCoord.val)}
+            {unitSuffix}
+          </Text>
+        </View>
+        {onExpand ? (
+          <Pressable
+            style={styles.expandBtn}
+            onPress={() => {
+              void Haptics.selectionAsync();
+              onExpand();
+            }}
+            accessibilityRole="button"
+            accessibilityLabel="Open all forecast curves"
+          >
+            <Text style={styles.expandBtnText}>All curves</Text>
+            <ChevronRight size={13} color={colors.accent} />
+          </Pressable>
+        ) : null}
       </View>
 
       <View style={styles.tabs}>
@@ -161,6 +180,29 @@ const useStyles = createThemedStyles((colors) => StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'space-between',
     marginBottom: 10,
+    gap: 8,
+  },
+  headerLeft: {
+    flexDirection: 'row',
+    alignItems: 'baseline',
+    gap: 8,
+    flexShrink: 1,
+  },
+  expandBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 2,
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: 999,
+    backgroundColor: colors.raised,
+    borderWidth: 1,
+    borderColor: colors.infoBorder,
+  },
+  expandBtnText: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: colors.accent,
   },
   title: {
     fontSize: 16,
