@@ -6,15 +6,20 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
 const repoRoot = path.resolve(__dirname, '..');
 const mobileDir = path.join(repoRoot, 'apps/mobile');
+
+const SAFE_SEGMENT = /^[a-zA-Z0-9._-]+$/;
 
 function parseArgs(argv) {
   const args = {
     channel: 'production',
     out: path.join(repoRoot, 'dist-cf'),
     baseUrl: 'https://trip-weather.lowork.dev',
+    preserveFrom: null,
+    maxRuntimesPerChannel: 6,
     runtimeVersion: null,
     platforms: ['android', 'ios'],
   };
@@ -30,6 +35,15 @@ function parseArgs(argv) {
       i += 1;
     } else if (flag === '--base-url' && next) {
       args.baseUrl = next.replace(/\/$/, '');
+      i += 1;
+    } else if (flag === '--preserve-from' && next) {
+      args.preserveFrom = next.replace(/\/$/, '');
+      i += 1;
+    } else if (flag === '--max-runtimes-per-channel' && next) {
+      const parsed = Number(next);
+      if (Number.isInteger(parsed) && parsed > 0) {
+        args.maxRuntimesPerChannel = parsed;
+      }
       i += 1;
     } else if (flag === '--runtime-version' && next) {
       args.runtimeVersion = next;
@@ -83,13 +97,231 @@ function deterministicUuid(seed) {
   return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20, 32)}`;
 }
 
-function main() {
+export function entryKey(channel, runtimeVersion, platform) {
+  return `${channel}/${runtimeVersion}/${platform}`;
+}
+
+/**
+ * Normalizes either the multi-entry `updates/index.json` format or the legacy single-channel format
+ * into a flat record keyed by `${channel}/${runtimeVersion}/${platform}`.
+ */
+export function normalizeIndexEntries(rawIndex) {
+  const entries = {};
+  if (!rawIndex || typeof rawIndex !== 'object') return entries;
+
+  if (rawIndex.entries && typeof rawIndex.entries === 'object') {
+    for (const [key, item] of Object.entries(rawIndex.entries)) {
+      if (
+        item &&
+        typeof item === 'object' &&
+        SAFE_SEGMENT.test(String(item.channel ?? '')) &&
+        SAFE_SEGMENT.test(String(item.runtimeVersion ?? '')) &&
+        SAFE_SEGMENT.test(String(item.platform ?? ''))
+      ) {
+        entries[key] = {
+          id: String(item.id ?? ''),
+          channel: String(item.channel),
+          runtimeVersion: String(item.runtimeVersion),
+          platform: String(item.platform),
+          assetCount: Number(item.assetCount ?? 0),
+          manifestPath:
+            typeof item.manifestPath === 'string' && item.manifestPath.startsWith('/updates/')
+              ? item.manifestPath
+              : `/updates/${item.channel}/${item.runtimeVersion}/${item.platform}/manifest.json`,
+          updatedAt: typeof item.updatedAt === 'string' ? item.updatedAt : rawIndex.updatedAt ?? new Date(0).toISOString(),
+        };
+      }
+    }
+    return entries;
+  }
+
+  // Legacy single-channel / single-runtime format
+  if (rawIndex.platforms && typeof rawIndex.platforms === 'object') {
+    for (const [platform, info] of Object.entries(rawIndex.platforms)) {
+      const channel = info?.channel ?? rawIndex.channel;
+      const runtimeVersion = info?.runtimeVersion ?? rawIndex.runtimeVersion;
+      if (
+        SAFE_SEGMENT.test(String(channel ?? '')) &&
+        SAFE_SEGMENT.test(String(runtimeVersion ?? '')) &&
+        SAFE_SEGMENT.test(String(platform ?? ''))
+      ) {
+        const key = entryKey(channel, runtimeVersion, platform);
+        entries[key] = {
+          id: String(info.id ?? ''),
+          channel: String(channel),
+          runtimeVersion: String(runtimeVersion),
+          platform: String(platform),
+          assetCount: Number(info.assetCount ?? 0),
+          manifestPath:
+            typeof info.manifestPath === 'string' && info.manifestPath.startsWith('/updates/')
+              ? info.manifestPath
+              : `/updates/${channel}/${runtimeVersion}/${platform}/manifest.json`,
+          updatedAt: typeof rawIndex.updatedAt === 'string' ? rawIndex.updatedAt : new Date(0).toISOString(),
+        };
+      }
+    }
+  }
+
+  return entries;
+}
+
+/**
+ * Merges preserved OTA entries with freshly published ones, retaining up to
+ * `maxRuntimesPerChannel` most-recently-updated runtime versions per channel.
+ */
+export function mergeIndexEntries(existingEntries, newEntries, maxRuntimesPerChannel = 6) {
+  const combined = { ...existingEntries, ...newEntries };
+
+  const runtimesByChannel = new Map();
+  for (const entry of Object.values(combined)) {
+    let channelMap = runtimesByChannel.get(entry.channel);
+    if (!channelMap) {
+      channelMap = new Map();
+      runtimesByChannel.set(entry.channel, channelMap);
+    }
+    const prevTs = channelMap.get(entry.runtimeVersion) ?? '';
+    if (entry.updatedAt >= prevTs) {
+      channelMap.set(entry.runtimeVersion, entry.updatedAt);
+    }
+  }
+
+  const allowedRuntimesByChannel = new Map();
+  for (const [channel, runtimeMap] of runtimesByChannel.entries()) {
+    const sorted = Array.from(runtimeMap.entries())
+      .sort((a, b) => (b[1] > a[1] ? 1 : b[1] < a[1] ? -1 : 0))
+      .slice(0, maxRuntimesPerChannel)
+      .map(([rt]) => rt);
+    allowedRuntimesByChannel.set(channel, new Set(sorted));
+  }
+
+  const pruned = {};
+  for (const [key, entry] of Object.entries(combined)) {
+    if (allowedRuntimesByChannel.get(entry.channel)?.has(entry.runtimeVersion)) {
+      pruned[key] = entry;
+    }
+  }
+  return pruned;
+}
+
+export function extractBundleRelPathsFromManifest(manifest) {
+  const relPaths = new Set();
+  const candidates = [manifest?.launchAsset?.url, ...(manifest?.assets ?? []).map((a) => a?.url)];
+  for (const rawUrl of candidates) {
+    if (typeof rawUrl !== 'string') continue;
+    try {
+      const pathname = new URL(rawUrl).pathname;
+      if (pathname.startsWith('/updates/bundles/')) {
+        const fileName = pathname.slice('/updates/bundles/'.length);
+        if (SAFE_SEGMENT.test(fileName)) {
+          relPaths.add(`updates/bundles/${fileName}`);
+        }
+      }
+    } catch {
+      // ignore invalid URLs
+    }
+  }
+  return Array.from(relPaths);
+}
+
+/**
+ * Fetches existing manifests and content-addressed bundles from a live host so deploying
+ * one channel (e.g. preview) or runtime version never deletes previously live channels/versions.
+ */
+export async function syncExistingUpdates({
+  preserveFrom,
+  outDir,
+  skipKeys = new Set(),
+  fetchImpl = fetch,
+}) {
+  const preservedEntries = {};
+  if (!preserveFrom) return preservedEntries;
+
+  let rawIndex;
+  try {
+    const res = await fetchImpl(`${preserveFrom}/updates/index.json`, {
+      headers: { Accept: 'application/json' },
+    });
+    if (!res.ok) {
+      console.log(`No existing updates index at ${preserveFrom}/updates/index.json (HTTP ${res.status}); starting fresh.`);
+      return preservedEntries;
+    }
+    rawIndex = await res.json();
+  } catch (err) {
+    console.warn(`Could not fetch existing updates index from ${preserveFrom}: ${err instanceof Error ? err.message : String(err)}`);
+    return preservedEntries;
+  }
+
+  const existing = normalizeIndexEntries(rawIndex);
+  const downloadedBundles = new Set();
+
+  for (const [key, entry] of Object.entries(existing)) {
+    if (skipKeys.has(key)) continue;
+
+    try {
+      const manifestRes = await fetchImpl(`${preserveFrom}${entry.manifestPath}`);
+      if (!manifestRes.ok) {
+        console.warn(`Skipping missing preserved manifest ${entry.manifestPath} (HTTP ${manifestRes.status}).`);
+        continue;
+      }
+      const manifestText = await manifestRes.text();
+      const manifest = JSON.parse(manifestText);
+      const bundleRelPaths = extractBundleRelPathsFromManifest(manifest);
+
+      let allBundlesOk = true;
+      for (const relPath of bundleRelPaths) {
+        const destPath = path.join(outDir, relPath);
+        if (downloadedBundles.has(relPath) || fs.existsSync(destPath)) {
+          downloadedBundles.add(relPath);
+          continue;
+        }
+        const assetRes = await fetchImpl(`${preserveFrom}/${relPath}`);
+        if (!assetRes.ok) {
+          console.warn(`Missing bundle asset ${relPath} for preserved ${key} (HTTP ${assetRes.status}); skipping manifest.`);
+          allBundlesOk = false;
+          break;
+        }
+        const buf = Buffer.from(await assetRes.arrayBuffer());
+        fs.mkdirSync(path.dirname(destPath), { recursive: true });
+        fs.writeFileSync(destPath, buf);
+        downloadedBundles.add(relPath);
+      }
+
+      if (!allBundlesOk) continue;
+
+      const manifestDest = path.join(
+        outDir,
+        'updates',
+        entry.channel,
+        entry.runtimeVersion,
+        entry.platform,
+        'manifest.json',
+      );
+      fs.mkdirSync(path.dirname(manifestDest), { recursive: true });
+      fs.writeFileSync(manifestDest, manifestText, 'utf8');
+      preservedEntries[key] = entry;
+      console.log(`Preserved existing OTA manifest ${key} (${entry.id}).`);
+    } catch (err) {
+      console.warn(`Failed to preserve ${key}: ${err instanceof Error ? err.message : String(err)}`);
+    }
+  }
+
+  return preservedEntries;
+}
+
+async function main() {
   const args = parseArgs(process.argv);
   const appJson = JSON.parse(fs.readFileSync(path.join(mobileDir, 'app.json'), 'utf8'));
   const runtimeVersion = args.runtimeVersion ?? appJson.expo.version;
   const tmpExportDir = fs.mkdtempSync(path.join(os.tmpdir(), 'trip-weather-expo-export-'));
 
   try {
+    const newKeys = new Set(args.platforms.map((platform) => entryKey(args.channel, runtimeVersion, platform)));
+    const preservedEntries = await syncExistingUpdates({
+      preserveFrom: args.preserveFrom,
+      outDir: args.out,
+      skipKeys: newKeys,
+    });
+
     const expoArgs = ['exec', 'expo', 'export', '--output-dir', tmpExportDir];
     for (const platform of args.platforms) {
       expoArgs.push('--platform', platform);
@@ -109,6 +341,7 @@ function main() {
     const metadata = JSON.parse(fs.readFileSync(metadataPath, 'utf8'));
     const createdAt = new Date().toISOString();
     const publishedSummary = {};
+    const newEntries = {};
 
     for (const platform of args.platforms) {
       const platformMeta = metadata.fileMetadata?.[platform];
@@ -187,21 +420,52 @@ function main() {
       fs.mkdirSync(path.dirname(manifestDest), { recursive: true });
       fs.writeFileSync(manifestDest, JSON.stringify(manifest, null, 2), 'utf8');
 
-      publishedSummary[platform] = {
+      const summary = {
         id: updateId,
         runtimeVersion,
         channel: args.channel,
+        platform,
         assetCount: assets.length,
         manifestPath: `/updates/${args.channel}/${runtimeVersion}/${platform}/manifest.json`,
+        updatedAt: createdAt,
       };
+      publishedSummary[platform] = summary;
+      newEntries[entryKey(args.channel, runtimeVersion, platform)] = summary;
       console.log(`Generated ${platform} OTA manifest (${updateId}) with ${assets.length} assets.`);
+    }
+
+    const mergedEntries = mergeIndexEntries(preservedEntries, newEntries, args.maxRuntimesPerChannel);
+
+    // Clean up any preserved manifests that were pruned by maxRuntimesPerChannel
+    for (const [key, entry] of Object.entries(preservedEntries)) {
+      if (!mergedEntries[key]) {
+        const prunedPath = path.join(
+          args.out,
+          'updates',
+          entry.channel,
+          entry.runtimeVersion,
+          entry.platform,
+          'manifest.json',
+        );
+        fs.rmSync(prunedPath, { force: true });
+      }
     }
 
     const indexPath = path.join(args.out, 'updates', 'index.json');
     fs.mkdirSync(path.dirname(indexPath), { recursive: true });
     fs.writeFileSync(
       indexPath,
-      JSON.stringify({ updatedAt: createdAt, channel: args.channel, runtimeVersion, platforms: publishedSummary }, null, 2),
+      JSON.stringify(
+        {
+          updatedAt: createdAt,
+          channel: args.channel,
+          runtimeVersion,
+          platforms: publishedSummary,
+          entries: mergedEntries,
+        },
+        null,
+        2,
+      ),
       'utf8',
     );
   } finally {
@@ -209,4 +473,9 @@ function main() {
   }
 }
 
-main();
+if (process.argv[1] && path.resolve(process.argv[1]) === __filename) {
+  main().catch((err) => {
+    console.error(err);
+    process.exit(1);
+  });
+}

@@ -60,6 +60,7 @@ jobs:
               --channel \"$OTA_CHANNEL\" \
               --out cloudflare/public \
               --base-url https://trip-weather.lowork.dev \
+              --preserve-from https://trip-weather.lowork.dev \
               $runtime_arg
           "
 
