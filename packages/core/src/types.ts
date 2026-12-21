@@ -30,6 +30,7 @@ export type GeocodeResult = {
   longitude: number;
   admin1?: string;
   country?: string;
+  timezone?: string;
 };
 
 export type RoutePoint = Coordinate & {
@@ -130,6 +131,7 @@ export type CachedRouteBase = {
   toLabel: string;
   fromCoord: Coordinate;
   toCoord: Coordinate;
+  originTimeZone?: string;
   totalMiles: number;
   totalMinutes: number;
   geometry: Coordinate[];

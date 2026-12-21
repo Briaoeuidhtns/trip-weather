@@ -44,18 +44,81 @@ export function formatVisibility(meters: number, units: UnitSystem = 'imperial')
   return miles >= 10 ? '10+ mi' : `${miles.toFixed(1)} mi`;
 }
 
-export function formatTime(date: Date): string {
-  return new Intl.DateTimeFormat(undefined, {
+export function isValidTimeZone(timeZone: string): boolean {
+  if (!timeZone || typeof timeZone !== 'string') return false;
+  try {
+    new Intl.DateTimeFormat('en-US', { timeZone });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export function localTimeZone(): string | undefined {
+  try {
+    const tz = Intl.DateTimeFormat().resolvedOptions().timeZone;
+    return tz && isValidTimeZone(tz) ? tz : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+function getTimeZoneParts(date: Date, timeZone: string): {
+  year: number;
+  month: number;
+  day: number;
+  hours: number;
+  minutes: number;
+  seconds: number;
+} {
+  const parts = new Intl.DateTimeFormat('en-US', {
+    timeZone,
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+    second: '2-digit',
+    hourCycle: 'h23',
+  }).formatToParts(date);
+
+  const read = (type: Intl.DateTimeFormatPartTypes) =>
+    Number(parts.find((part) => part.type === type)?.value ?? 0);
+
+  const rawHour = read('hour');
+  return {
+    year: read('year'),
+    month: read('month'),
+    day: read('day'),
+    hours: rawHour === 24 ? 0 : rawHour,
+    minutes: read('minute'),
+    seconds: read('second'),
+  };
+}
+
+function getTimeZoneOffsetMs(utcDate: Date, timeZone: string): number {
+  const p = getTimeZoneParts(utcDate, timeZone);
+  const asUtc = Date.UTC(p.year, p.month - 1, p.day, p.hours, p.minutes, p.seconds);
+  return asUtc - utcDate.getTime();
+}
+
+export function formatTime(date: Date, timeZone?: string): string {
+  const validTz = timeZone && isValidTimeZone(timeZone) ? timeZone : undefined;
+  return new Intl.DateTimeFormat(validTz ? 'en-US' : undefined, {
     hour: 'numeric',
     minute: '2-digit',
+    ...(validTz ? { timeZone: validTz } : {}),
   }).format(date);
 }
 
-export function formatDayTime(date: Date): string {
-  return new Intl.DateTimeFormat(undefined, {
+export function formatDayTime(date: Date, timeZone?: string, includeTimeZoneName = false): string {
+  const validTz = timeZone && isValidTimeZone(timeZone) ? timeZone : undefined;
+  return new Intl.DateTimeFormat(validTz ? 'en-US' : undefined, {
     weekday: 'short',
     hour: 'numeric',
     minute: '2-digit',
+    ...(validTz ? { timeZone: validTz } : {}),
+    ...(includeTimeZoneName && validTz ? { timeZoneName: 'short' } : {}),
   }).format(date);
 }
 
@@ -68,7 +131,11 @@ export function formatDuration(minutes: number): string {
   return `${hours}h ${mins}m`;
 }
 
-export function formatDateTimeLocal(date: Date): string {
+export function formatDateTimeLocal(date: Date, timeZone?: string): string {
+  if (timeZone && isValidTimeZone(timeZone)) {
+    const p = getTimeZoneParts(date, timeZone);
+    return `${p.year}-${String(p.month).padStart(2, '0')}-${String(p.day).padStart(2, '0')}T${String(p.hours).padStart(2, '0')}:${String(p.minutes).padStart(2, '0')}`;
+  }
   const year = date.getFullYear();
   const month = String(date.getMonth() + 1).padStart(2, '0');
   const day = String(date.getDate()).padStart(2, '0');
@@ -82,12 +149,41 @@ export function currentDateTimeLocal(): string {
   return formatDateTimeLocal(new Date());
 }
 
-export function parseDateTimeLocal(value: string): Date {
-  const [datePart, timePart] = value.split('T');
+export function parseDateTimeLocal(value: string, timeZone?: string): Date {
+  const trimmed = value.trim();
+  if (!trimmed) return new Date();
+
+  // Respect explicit UTC or numeric offset suffixes (e.g. ...Z or ...-07:00)
+  if (/(?:Z|[+-]\d{2}:?\d{2})$/i.test(trimmed)) {
+    const parsedIso = new Date(trimmed);
+    return Number.isNaN(parsedIso.getTime()) ? new Date() : parsedIso;
+  }
+
+  const [datePart, timePart] = trimmed.split('T');
   if (!datePart || !timePart) return new Date();
   const [year, month, day] = datePart.split('-').map(Number);
-  const [hours, minutes] = timePart.split(':').map(Number);
-  const parsed = new Date(year, month - 1, day, hours, minutes);
+  const [hours, minutes, rawSeconds] = timePart.split(':').map(Number);
+  const seconds = Number.isFinite(rawSeconds) ? rawSeconds : 0;
+  if (
+    !Number.isFinite(year) ||
+    !Number.isFinite(month) ||
+    !Number.isFinite(day) ||
+    !Number.isFinite(hours) ||
+    !Number.isFinite(minutes)
+  ) {
+    return new Date();
+  }
+
+  if (timeZone && isValidTimeZone(timeZone)) {
+    const wallUtcMs = Date.UTC(year, month - 1, day, hours, minutes, seconds);
+    const offset1 = getTimeZoneOffsetMs(new Date(wallUtcMs), timeZone);
+    const guess1 = wallUtcMs - offset1;
+    const offset2 = getTimeZoneOffsetMs(new Date(guess1), timeZone);
+    const parsedInTz = new Date(wallUtcMs - offset2);
+    return Number.isNaN(parsedInTz.getTime()) ? new Date() : parsedInTz;
+  }
+
+  const parsed = new Date(year, month - 1, day, hours, minutes, seconds);
   return Number.isNaN(parsed.getTime()) ? new Date() : parsed;
 }
 

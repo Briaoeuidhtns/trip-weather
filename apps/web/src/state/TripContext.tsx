@@ -10,10 +10,13 @@ import {
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { useNavigate, useSearch } from '@tanstack/react-router';
 import {
+  buildFallbackLinkPreview,
+  buildRouteLinkPreview,
   buildRouteWeather,
   clampStopIndex,
   currentDateTimeLocal,
   formatDateTimeLocal,
+  localTimeZone,
   msUntilNextMinute,
   parseDateTimeLocal,
   resolveEvaluatedRoute,
@@ -36,6 +39,7 @@ export type SubmittedWebRoute = {
   from: string;
   to: string;
   departAt: string;
+  tz?: string;
   autoDepartAt: boolean;
 };
 
@@ -144,9 +148,10 @@ export function TripProvider({ children }: { children: ReactNode }) {
       from: search.from,
       to: search.to,
       departAt: search.departAt ?? autoDepartAtValue,
+      tz: search.departAt ? search.tz : undefined,
       autoDepartAt: search.departAt === undefined,
     };
-  }, [autoDepartAtValue, search.departAt, search.from, search.to]);
+  }, [autoDepartAtValue, search.departAt, search.from, search.to, search.tz]);
 
   const queryKey = useMemo(
     () =>
@@ -155,7 +160,9 @@ export function TripProvider({ children }: { children: ReactNode }) {
           ? {
               from: submittedRoute.from,
               to: submittedRoute.to,
-              departKey: submittedRoute.autoDepartAt ? 'auto' : submittedRoute.departAt,
+              departKey: submittedRoute.autoDepartAt
+                ? 'auto'
+                : `${submittedRoute.departAt}@${submittedRoute.tz ?? ''}`,
             }
           : null,
       ),
@@ -164,13 +171,15 @@ export function TripProvider({ children }: { children: ReactNode }) {
 
   const routeWeatherQuery = useQuery({
     queryKey,
-    queryFn: async () => {
+    queryFn: async ({ signal }) => {
       if (!submittedRoute) throw new Error('Route search is missing.');
       return buildRouteWeather(
         submittedRoute.from,
         submittedRoute.to,
-        parseDateTimeLocal(submittedRoute.departAt),
+        parseDateTimeLocal(submittedRoute.departAt, submittedRoute.tz),
         units,
+        [],
+        signal,
       );
     },
     enabled: submittedRoute !== null,
@@ -184,6 +193,18 @@ export function TripProvider({ children }: { children: ReactNode }) {
     if (!raw) return null;
     return resolveEvaluatedRoute(raw.base, raw.departAt, previewOffsetHours, units);
   }, [previewOffsetHours, routeWeatherQuery.data, units]);
+
+  // Keep browser tab title synced with the active route
+  useEffect(() => {
+    if (typeof document === 'undefined') return;
+    if (activeRoute) {
+      document.title = buildRouteLinkPreview(activeRoute, { units }).pageTitle;
+    } else if (submittedRoute) {
+      document.title = buildFallbackLinkPreview(submittedRoute.from, submittedRoute.to).pageTitle;
+    } else {
+      document.title = 'Trip Weather';
+    }
+  }, [activeRoute, submittedRoute, units]);
 
   const clampedSelectedIndex = useMemo(
     () => clampStopIndex(selectedIndex, activeRoute?.points.length ?? 0),
@@ -277,6 +298,7 @@ export function TripProvider({ children }: { children: ReactNode }) {
           from: nextFrom.trim(),
           to: nextTo.trim(),
           departAt: nextDepartAt,
+          tz: nextDepartAt ? localTimeZone() : undefined,
           units: nextUnits === 'metric' ? 'metric' : undefined,
           offset: undefined,
           stop: undefined,
@@ -299,6 +321,7 @@ export function TripProvider({ children }: { children: ReactNode }) {
           from: submittedRoute.from,
           to: submittedRoute.to,
           departAt: committed,
+          tz: localTimeZone(),
           offset: undefined,
         }),
       });

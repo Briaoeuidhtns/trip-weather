@@ -1,3 +1,4 @@
+import { isValidTimeZone } from './format';
 import type { CachedRouteBase, MapLayer, RouteWeather, UnitSystem } from './types';
 import { evaluateRouteAtDeparture } from './weather';
 
@@ -9,6 +10,7 @@ export type TripSearchParams = {
   from?: string;
   to?: string;
   departAt?: string;
+  tz?: string;
   units?: UnitSystem;
   offset?: number;
   stop?: number;
@@ -36,6 +38,8 @@ export function validateTripSearch(search: Record<string, unknown>): TripSearchP
   const from = stringParam(search.from);
   const to = stringParam(search.to);
   const departAt = stringParam(search.departAt);
+  const rawTz = stringParam(search.tz);
+  const tz = rawTz && isValidTimeZone(rawTz) ? rawTz : undefined;
   const units: UnitSystem | undefined =
     search.units === 'metric' ? 'metric' : search.units === 'imperial' ? 'imperial' : undefined;
   const offset = integerParam(search.offset, -48, 168);
@@ -46,6 +50,7 @@ export function validateTripSearch(search: Record<string, unknown>): TripSearchP
     from,
     to,
     departAt,
+    tz,
     units,
     offset: offset === 0 ? undefined : offset,
     stop: stop === 0 ? undefined : stop,

@@ -5,3 +5,4 @@ export * from './googleMaps';
 export * from './copilot';
 export * from './tripState';
 export * from './analytics';
+export * from './linkPreview';

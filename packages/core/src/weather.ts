@@ -84,16 +84,17 @@ export async function buildRouteWeather(
   departAt: Date,
   units: UnitSystem = 'imperial',
   waypoints: string[] = [],
+  signal?: AbortSignal,
 ): Promise<RouteWeather> {
-  const origin = await geocode(from);
+  const origin = await geocode(from, undefined, signal);
   const originCoord = toCoordinate(origin);
   const remainingQueries = [...waypoints.filter((w) => w.trim().length > 0), to];
-  const remainingPlaces = await Promise.all(remainingQueries.map((q) => geocode(q, originCoord)));
+  const remainingPlaces = await Promise.all(remainingQueries.map((q) => geocode(q, originCoord, signal)));
   const places = [origin, ...remainingPlaces];
   const coords = places.map(toCoordinate);
-  const route = await fetchRoute(coords);
+  const route = await fetchRoute(coords, signal);
   const samplePoints = sampleRouteBase(route);
-  const forecasts = await fetchBatchedForecasts(samplePoints);
+  const forecasts = await fetchBatchedForecasts(samplePoints, signal);
 
   const geometry: Coordinate[] = downsampleGeometry(route.geometry.coordinates, 220).map(([lon, lat]) => ({
     lat,
@@ -105,6 +106,7 @@ export async function buildRouteWeather(
     toLabel: labelPlace(places[places.length - 1]),
     fromCoord: coords[0],
     toCoord: coords[coords.length - 1],
+    originTimeZone: places[0].timezone,
     totalMiles: route.distance / METERS_PER_MILE,
     totalMinutes: route.duration / 60,
     geometry,
@@ -489,7 +491,11 @@ function toCoordinate(place: GeocodeResult): Coordinate {
   return { lat: place.latitude, lon: place.longitude };
 }
 
-export async function geocode(query: string, near?: Coordinate): Promise<GeocodeResult> {
+export async function geocode(
+  query: string,
+  near?: Coordinate,
+  signal?: AbortSignal,
+): Promise<GeocodeResult> {
   const coordinate = parseCoordinateQuery(query);
   if (coordinate) {
     const labelPrefix = query.split('(')[0]?.trim();
@@ -508,7 +514,7 @@ export async function geocode(query: string, near?: Coordinate): Promise<Geocode
   // Try Nominatim first when the query looks like a street address, otherwise Open-Meteo first then Nominatim.
   const looksLikeAddress = /^\d+\s+\S/.test(trimmed);
   if (looksLikeAddress) {
-    const nominatim = await searchNominatim(trimmed, near);
+    const nominatim = await searchNominatim(trimmed, near, signal);
     if (nominatim) return nominatim;
   }
 
@@ -517,7 +523,7 @@ export async function geocode(query: string, near?: Coordinate): Promise<Geocode
   );
 
   for (const searchTerm of searchTerms) {
-    const results = await searchLocations(searchTerm);
+    const results = await searchLocations(searchTerm, signal);
     if (results.length > 0) {
       if (near && results.length > 1) {
         return pickClosestPlace(results, near);
@@ -527,7 +533,7 @@ export async function geocode(query: string, near?: Coordinate): Promise<Geocode
   }
 
   if (!looksLikeAddress) {
-    const nominatim = await searchNominatim(trimmed, near);
+    const nominatim = await searchNominatim(trimmed, near, signal);
     if (nominatim) return nominatim;
   }
 
@@ -562,7 +568,11 @@ type NominatimResult = {
   };
 };
 
-async function searchNominatim(query: string, near?: Coordinate): Promise<GeocodeResult | null> {
+async function searchNominatim(
+  query: string,
+  near?: Coordinate,
+  signal?: AbortSignal,
+): Promise<GeocodeResult | null> {
   try {
     const params: Record<string, string> = {
       q: query,
@@ -576,6 +586,7 @@ async function searchNominatim(query: string, near?: Coordinate): Promise<Geocod
       params.viewbox = `${(near.lon - pad).toFixed(3)},${(near.lat + pad).toFixed(3)},${(near.lon + pad).toFixed(3)},${(near.lat - pad).toFixed(3)}`;
     }
     const response = await fetch(`https://nominatim.openstreetmap.org/search?${toQueryString(params)}`, {
+      signal,
       headers: {
         Accept: 'application/json',
         'Accept-Language': 'en',
@@ -625,10 +636,12 @@ export function parseCoordinateQuery(query: string): Coordinate | null {
   return { lat, lon };
 }
 
-async function fetchRoute(coords: Coordinate[]): Promise<OsrmRoute> {
+async function fetchRoute(coords: Coordinate[], signal?: AbortSignal): Promise<OsrmRoute> {
   const coordString = coords.map((c) => `${c.lon},${c.lat}`).join(';');
   const qs = toQueryString({ overview: 'full', geometries: 'geojson', steps: 'false' });
-  const response = await fetch(`https://router.project-osrm.org/route/v1/driving/${coordString}?${qs}`);
+  const response = await fetch(`https://router.project-osrm.org/route/v1/driving/${coordString}?${qs}`, {
+    signal,
+  });
 
   if (!response.ok) {
     throw new Error('Routing service failed. Try more specific city names.');
@@ -675,7 +688,10 @@ function downsampleGeometry(coords: [number, number][], maxPoints: number): [num
   return Array.from({ length: maxPoints }, (_, i) => coords[Math.min(coords.length - 1, Math.round(i * step))]);
 }
 
-async function fetchBatchedForecasts(points: Array<Omit<RoutePoint, 'eta'>>): Promise<RawHourlySeries[]> {
+async function fetchBatchedForecasts(
+  points: Array<Omit<RoutePoint, 'eta'>>,
+  signal?: AbortSignal,
+): Promise<RawHourlySeries[]> {
   const qs = toQueryString({
     latitude: points.map((p) => p.lat.toFixed(4)).join(','),
     longitude: points.map((p) => p.lon.toFixed(4)).join(','),
@@ -701,7 +717,7 @@ async function fetchBatchedForecasts(points: Array<Omit<RoutePoint, 'eta'>>): Pr
     forecast_days: '7',
   });
 
-  const response = await fetch(`https://api.open-meteo.com/v1/forecast?${qs}`);
+  const response = await fetch(`https://api.open-meteo.com/v1/forecast?${qs}`, { signal });
   if (!response.ok) {
     throw new Error('Weather service failed while loading route forecasts.');
   }

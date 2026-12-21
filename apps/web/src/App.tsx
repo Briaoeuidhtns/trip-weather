@@ -34,6 +34,7 @@ import {
   formatTime,
   formatVisibility,
   labelPlace,
+  parseDateTimeLocal,
   parseGoogleMapsUrl,
   searchLocations,
   type GeocodeResult,
@@ -81,9 +82,14 @@ export default function App() {
     hasResolvedInitialLocation,
   } = useTrip();
 
+  const resolveDisplayDepartAt = (rawDepartAt?: string, rawTz?: string) => {
+    if (!rawDepartAt) return autoDepartAtValue;
+    return rawTz ? formatDateTimeLocal(parseDateTimeLocal(rawDepartAt, rawTz)) : rawDepartAt;
+  };
+
   const [from, setFrom] = useState(search.from ?? '');
   const [to, setTo] = useState(search.to ?? '');
-  const [departAt, setDepartAt] = useState(search.departAt ?? autoDepartAtValue);
+  const [departAt, setDepartAt] = useState(() => resolveDisplayDepartAt(search.departAt, search.tz));
   const [hasChangedDepartAt, setHasChangedDepartAt] = useState(search.departAt !== undefined);
   const [locatingField, setLocatingField] = useState<'from' | 'to' | null>(null);
   const [showScoreTooltip, setShowScoreTooltip] = useState(false);
@@ -93,10 +99,10 @@ export default function App() {
   useEffect(() => {
     if (search.from !== undefined) setFrom(search.from);
     if (search.to !== undefined) setTo(search.to);
-    setDepartAt(search.departAt ?? autoDepartAtValue);
+    setDepartAt(resolveDisplayDepartAt(search.departAt, search.tz));
     setHasChangedDepartAt(search.departAt !== undefined);
     setFarWarning(null);
-  }, [search.departAt, search.from, search.to]);
+  }, [search.departAt, search.from, search.to, search.tz]);
 
   // Default `From` to current location on load when no URL origin is provided
   useEffect(() => {
