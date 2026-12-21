@@ -10,6 +10,7 @@
     "build": "pnpm --filter @trip-weather/web build",
     "build:web": "pnpm --filter @trip-weather/web build",
     "preview": "pnpm --filter @trip-weather/web preview",
+    "test": "node --import ./scripts/test-register.mjs --test packages/core/test/*.test.ts cloudflare/*.test.ts scripts/*.test.mjs",
     "typecheck": "pnpm -r typecheck"
   }
 }
