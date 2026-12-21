@@ -35,7 +35,7 @@ import { useTrip } from '../state/TripContext';
 export default function StopsPage() {
   const navigate = useNavigate();
   const params = useParams({ strict: false }) as { index?: string };
-  const { search, activeRoute, selectedIndex, setSelectedIndex, units, isPlanning } = useTrip();
+  const { search, activeRoute, selectedIndex, setSelectedIndex, units, isPlanning, showSkeleton } = useTrip();
 
   const paramIndex = params.index !== undefined ? Number(params.index) : undefined;
   const activeIndex = activeRoute
@@ -115,9 +115,13 @@ export default function StopsPage() {
         }
       />
 
-      {!activeRoute || !basePoint || !displayPoint ? (
+      {showSkeleton || !activeRoute || !basePoint || !displayPoint ? (
         <section className="card subpage-empty">
-          <p>{isPlanning ? 'Loading route stops...' : 'Plan a drive on the overview page to inspect stop-by-stop weather.'}</p>
+          <p>
+            {showSkeleton || isPlanning
+              ? 'Loading route stops...'
+              : 'Plan a drive on the overview page to inspect stop-by-stop weather.'}
+          </p>
           <Link to="/" search={search} className="primary-btn subpage-empty-btn">
             Back to planner
           </Link>
@@ -273,7 +277,16 @@ export default function StopsPage() {
                   })}
                 </div>
               </section>
-            ) : null}
+            ) : (
+              <section className="card">
+                <div className="error-banner" role="alert">
+                  <AlertTriangle size={16} />
+                  <span>
+                    Hourly forecast data is unavailable for this stop&apos;s ETA (outside the 7-day forecast horizon or expired cache).
+                  </span>
+                </div>
+              </section>
+            )}
           </div>
         </div>
       )}

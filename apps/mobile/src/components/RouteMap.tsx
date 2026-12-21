@@ -4,6 +4,7 @@ import { Maximize2 } from 'lucide-react-native';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import Svg, { Circle, G, Line, Polyline, Rect, Text as SvgText } from 'react-native-svg';
 import {
+  buildColoredRouteSegments,
   colorForMapLayer,
   formatTemp,
   formatTime,
@@ -78,31 +79,17 @@ export function RouteMap({
     y: offsetY + (maxLat - lat) * scale,
   });
 
-  // Break geometry into color-coded weather chunks
-  const chunkCount = Math.min(route.points.length, 18);
-  const segments = Array.from({ length: chunkCount }, (_, segIdx) => {
-    const startIdx = Math.floor((segIdx / chunkCount) * (coords.length - 1));
-    const endIdx = Math.min(
-      coords.length - 1,
-      Math.ceil(((segIdx + 1) / chunkCount) * (coords.length - 1)),
-    );
-    const pointIdx = Math.min(
-      route.points.length - 1,
-      Math.floor((segIdx / chunkCount) * route.points.length),
-    );
-    const pts = coords
-      .slice(startIdx, endIdx + 1)
+  // Break geometry into geographically-aligned color-coded weather segments
+  const segments = buildColoredRouteSegments(coords, route.points, layer).map((seg, segIdx) => ({
+    key: `${segIdx}-${layer}-${seg.color}`,
+    color: seg.color,
+    pts: seg.coords
       .map((c) => {
         const p = project(c.lat, c.lon);
         return `${p.x.toFixed(1)},${p.y.toFixed(1)}`;
       })
-      .join(' ');
-    return {
-      key: `${segIdx}-${layer}`,
-      color: colorForMapLayer(route.points[pointIdx], layer),
-      pts,
-    };
-  });
+      .join(' '),
+  }));
 
   const fullPts = coords
     .map((c) => {

@@ -23,16 +23,19 @@ import {
   distanceFromStartMiles,
   DRIVING_SCORE_EXPLANATION,
   FAR_FROM_START_MILES,
+  FORECAST_HORIZON_DAYS,
   formatDateTimeLocal,
   formatDayTime,
   formatDistance,
   formatDuration,
   formatElevation,
   formatOffsetLabel,
+  formatPreviewDeltaLabel,
   formatSpeed,
   formatTemp,
   formatTime,
   formatVisibility,
+  isSameDepartureMinute,
   labelPlace,
   parseDateTimeLocal,
   parseGoogleMapsUrl,
@@ -62,12 +65,13 @@ export default function App() {
     search,
     submittedRoute,
     autoDepartAtValue,
+    committedDepartAt,
+    isPreviewing,
+    setPreviewDepartAt,
     activeRoute,
     selectedIndex,
     selectedPoint,
     setSelectedIndex,
-    previewOffsetHours,
-    setPreviewOffsetHours,
     mapLayer,
     setMapLayer,
     units,
@@ -81,6 +85,10 @@ export default function App() {
     setUserCoord,
     hasResolvedInitialLocation,
   } = useTrip();
+
+  const maxDepartAtValue = formatDateTimeLocal(
+    new Date(parseDateTimeLocal(autoDepartAtValue).getTime() + FORECAST_HORIZON_DAYS * 86_400_000),
+  );
 
   const resolveDisplayDepartAt = (rawDepartAt?: string, rawTz?: string) => {
     if (!rawDepartAt) return autoDepartAtValue;
@@ -282,6 +290,8 @@ export default function App() {
                   id="depart-at"
                   type="datetime-local"
                   value={departAt}
+                  min={autoDepartAtValue}
+                  max={maxDepartAtValue}
                   onChange={(e) => {
                     setHasChangedDepartAt(true);
                     setDepartAt(e.target.value);
@@ -406,18 +416,20 @@ export default function App() {
                     <span>·</span>
                     <span>
                       Leaving {formatDayTime(activeRoute.departAt)}
-                      {previewOffsetHours !== 0 ? ` (${formatOffsetLabel(previewOffsetHours)} preview)` : ''}
+                      {isPreviewing
+                        ? ` (${formatPreviewDeltaLabel(committedDepartAt, activeRoute.departAt)} preview)`
+                        : ''}
                     </span>
                   </p>
                 </div>
 
-                {previewOffsetHours !== 0 ? (
+                {isPreviewing ? (
                   <button
                     type="button"
                     className="commit-shift-btn"
                     onClick={commitPreviewDeparture}
                   >
-                    Lock in {formatTime(activeRoute.departAt)} departure
+                    Lock in {formatDayTime(activeRoute.departAt)} departure
                   </button>
                 ) : null}
               </div>
@@ -426,6 +438,7 @@ export default function App() {
                 {activeRoute.callouts.map((callout) => {
                   const isInteractive =
                     typeof callout.pointIndex === 'number' ||
+                    callout.recommendedDepartAt !== undefined ||
                     typeof callout.recommendedOffsetHours === 'number';
                   const actionHint =
                     callout.kind === 'timing'
@@ -442,15 +455,13 @@ export default function App() {
                       disabled={!isInteractive}
                       className={`callout-pill severity-${callout.severity}${isInteractive ? ' is-interactive' : ''}`}
                       onClick={() => {
-                        if (callout.kind === 'timing' && typeof callout.recommendedOffsetHours === 'number') {
-                          setPreviewOffsetHours(callout.recommendedOffsetHours);
-                          void navigate({
-                            to: '/departures',
-                            search: {
-                              ...search,
-                              offset: callout.recommendedOffsetHours === 0 ? undefined : callout.recommendedOffsetHours,
-                            },
-                          });
+                        if (callout.kind === 'timing') {
+                          const target =
+                            callout.recommendedDepartAt ??
+                            (typeof callout.recommendedOffsetHours === 'number'
+                              ? new Date(committedDepartAt.getTime() + callout.recommendedOffsetHours * 3_600_000)
+                              : null);
+                          setPreviewDepartAt(target, { navigateTo: '/departures' });
                         } else if (typeof callout.pointIndex === 'number') {
                           setSelectedIndex(callout.pointIndex);
                           if (callout.kind === 'rain' || callout.kind === 'wind' || callout.kind === 'glare') {
@@ -539,13 +550,17 @@ export default function App() {
                 </div>
                 <div className="timing-options">
                   {activeRoute.departureOptions.map((opt) => {
-                    const isSelected = opt.offsetHours === previewOffsetHours;
+                    const isSelected = isSameDepartureMinute(opt.departAt, activeRoute.departAt);
                     return (
                       <button
                         key={opt.offsetHours}
                         type="button"
                         className={`timing-pill${isSelected ? ' is-selected' : ''}${opt.isRecommended ? ' is-best' : ''}`}
-                        onClick={() => setPreviewOffsetHours(opt.offsetHours)}
+                        onClick={() =>
+                          setPreviewDepartAt(
+                            isSameDepartureMinute(opt.departAt, committedDepartAt) ? null : opt.departAt,
+                          )
+                        }
                       >
                         <div className="timing-pill-top">
                           <span className="timing-offset">{formatOffsetLabel(opt.offsetHours)}</span>

@@ -12,14 +12,16 @@ import { useNavigate, useSearch } from '@tanstack/react-router';
 import {
   buildFallbackLinkPreview,
   buildRouteLinkPreview,
-  buildRouteWeather,
   clampStopIndex,
   currentDateTimeLocal,
+  fetchRouteBase,
   formatDateTimeLocal,
+  isSameDepartureMinute,
   localTimeZone,
   msUntilNextMinute,
   parseDateTimeLocal,
   resolveEvaluatedRoute,
+  resolvePreviewDepartAt,
   ROUTE_WEATHER_STALE_TIME_MS,
   routeWeatherQueryKey,
   type MapLayer,
@@ -47,12 +49,14 @@ export type TripContextValue = {
   search: TripSearchParams;
   submittedRoute: SubmittedWebRoute | null;
   autoDepartAtValue: string;
+  committedDepartAt: Date;
+  previewDepartAt: Date | null;
+  isPreviewing: boolean;
+  setPreviewDepartAt: (next: Date | null, options?: { navigateTo?: '/map' | '/departures' | '/' }) => void;
   activeRoute: RouteWeather | null;
   selectedIndex: number;
   selectedPoint: WeatherPoint | null;
   setSelectedIndex: (index: number) => void;
-  previewOffsetHours: number;
-  setPreviewOffsetHours: (offsetHours: number) => void;
   mapLayer: MapLayer;
   setMapLayer: (layer: MapLayer) => void;
   units: UnitSystem;
@@ -84,7 +88,6 @@ export function TripProvider({ children }: { children: ReactNode }) {
   const [autoDepartAtValue, setAutoDepartAtValue] = useState<string>(() => currentDateTimeLocal());
   const [units, setUnitsState] = useState<UnitSystem>(search.units ?? 'imperial');
   const [selectedIndex, setSelectedIndexState] = useState<number>(search.stop ?? 0);
-  const [previewOffsetHours, setPreviewOffsetHoursState] = useState<number>(search.offset ?? 0);
   const [mapLayer, setMapLayerState] = useState<MapLayer>(search.layer ?? 'temp');
   const [userCoord, setUserCoord] = useState<UserCoord | null>(null);
   const [hasResolvedInitialLocation, setHasResolvedInitialLocation] = useState(false);
@@ -97,10 +100,6 @@ export function TripProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     setSelectedIndexState(search.stop ?? 0);
   }, [search.stop]);
-
-  useEffect(() => {
-    setPreviewOffsetHoursState(search.offset ?? 0);
-  }, [search.offset]);
 
   useEffect(() => {
     setMapLayerState(search.layer ?? 'temp');
@@ -153,6 +152,22 @@ export function TripProvider({ children }: { children: ReactNode }) {
     };
   }, [autoDepartAtValue, search.departAt, search.from, search.to, search.tz]);
 
+  // Committed departure stays synced to the ticking minute when autoDepartAt is active
+  const committedDepartAt = useMemo(() => {
+    if (!submittedRoute || submittedRoute.autoDepartAt) {
+      return parseDateTimeLocal(autoDepartAtValue);
+    }
+    return parseDateTimeLocal(submittedRoute.departAt, submittedRoute.tz);
+  }, [autoDepartAtValue, submittedRoute]);
+
+  // Preview departure derived directly from URL search params (absolute previewAt or legacy offset)
+  const previewDepartAt = useMemo(
+    () => resolvePreviewDepartAt(committedDepartAt, search.previewAt, search.tz, search.offset),
+    [committedDepartAt, search.offset, search.previewAt, search.tz],
+  );
+  const isPreviewing = previewDepartAt !== null;
+
+  // Query key depends ONLY on route geometry/origin/destination (not departure time)
   const queryKey = useMemo(
     () =>
       routeWeatherQueryKey(
@@ -160,39 +175,28 @@ export function TripProvider({ children }: { children: ReactNode }) {
           ? {
               from: submittedRoute.from,
               to: submittedRoute.to,
-              departKey: submittedRoute.autoDepartAt
-                ? 'auto'
-                : `${submittedRoute.departAt}@${submittedRoute.tz ?? ''}`,
             }
           : null,
       ),
-    [submittedRoute],
+    [submittedRoute?.from, submittedRoute?.to],
   );
 
-  const routeWeatherQuery = useQuery({
+  const routeBaseQuery = useQuery({
     queryKey,
     queryFn: async ({ signal }) => {
       if (!submittedRoute) throw new Error('Route search is missing.');
-      return buildRouteWeather(
-        submittedRoute.from,
-        submittedRoute.to,
-        parseDateTimeLocal(submittedRoute.departAt, submittedRoute.tz),
-        units,
-        [],
-        signal,
-      );
+      return fetchRouteBase(submittedRoute.from, submittedRoute.to, [], signal);
     },
     enabled: submittedRoute !== null,
     placeholderData: keepPreviousData,
     staleTime: ROUTE_WEATHER_STALE_TIME_MS,
   });
 
-  // Locally re-evaluate when previewing departure offsets or switching units (zero network calls)
+  // Locally re-evaluate whenever committed departure, preview timestamp, or units change (zero network calls)
   const activeRoute = useMemo(() => {
-    const raw = routeWeatherQuery.data;
-    if (!raw) return null;
-    return resolveEvaluatedRoute(raw.base, raw.departAt, previewOffsetHours, units);
-  }, [previewOffsetHours, routeWeatherQuery.data, units]);
+    const base = routeBaseQuery.data ?? null;
+    return resolveEvaluatedRoute(base, committedDepartAt, previewDepartAt, units);
+  }, [committedDepartAt, previewDepartAt, routeBaseQuery.data, units]);
 
   // Keep browser tab title synced with the active route
   useEffect(() => {
@@ -235,20 +239,23 @@ export function TripProvider({ children }: { children: ReactNode }) {
     [activeRoute, navigate],
   );
 
-  const setPreviewOffsetHours = useCallback(
-    (offsetHours: number) => {
-      const next = Math.trunc(offsetHours);
-      setPreviewOffsetHoursState(next);
+  const setPreviewDepartAt = useCallback(
+    (next: Date | null, options?: { navigateTo?: '/map' | '/departures' | '/' }) => {
+      const clearPreview = !next || isSameDepartureMinute(next, committedDepartAt);
+      const nextPreviewAt = clearPreview ? undefined : formatDateTimeLocal(next);
+      const tz = nextPreviewAt ? localTimeZone() : undefined;
       void navigate({
-        to: '.',
+        to: options?.navigateTo ?? '.',
         search: (prev) => ({
           ...prev,
-          offset: next === 0 ? undefined : next,
+          previewAt: nextPreviewAt,
+          tz: prev.departAt ? prev.tz : tz,
+          offset: undefined,
         }),
-        replace: true,
+        replace: !options?.navigateTo,
       });
     },
-    [navigate],
+    [committedDepartAt, navigate],
   );
 
   const setMapLayer = useCallback(
@@ -290,7 +297,6 @@ export function TripProvider({ children }: { children: ReactNode }) {
       nextDepartAt?: string,
       nextUnits: UnitSystem = units,
     ) => {
-      setPreviewOffsetHoursState(0);
       setSelectedIndexState(0);
       void navigate({
         to: '/',
@@ -300,6 +306,7 @@ export function TripProvider({ children }: { children: ReactNode }) {
           departAt: nextDepartAt,
           tz: nextDepartAt ? localTimeZone() : undefined,
           units: nextUnits === 'metric' ? 'metric' : undefined,
+          previewAt: undefined,
           offset: undefined,
           stop: undefined,
           layer: mapLayer === 'temp' ? undefined : mapLayer,
@@ -313,7 +320,6 @@ export function TripProvider({ children }: { children: ReactNode }) {
     (departAt: Date, returnHome = false) => {
       if (!activeRoute || !submittedRoute) return;
       const committed = formatDateTimeLocal(departAt);
-      setPreviewOffsetHoursState(0);
       void navigate({
         to: returnHome ? '/' : '.',
         search: (prev) => ({
@@ -322,6 +328,7 @@ export function TripProvider({ children }: { children: ReactNode }) {
           to: submittedRoute.to,
           departAt: committed,
           tz: localTimeZone(),
+          previewAt: undefined,
           offset: undefined,
         }),
       });
@@ -334,27 +341,29 @@ export function TripProvider({ children }: { children: ReactNode }) {
     commitDepartureDate(activeRoute.departAt, false);
   }, [activeRoute, commitDepartureDate]);
 
-  const error = routeWeatherQuery.error instanceof Error ? routeWeatherQuery.error.message : '';
+  const error = routeBaseQuery.error instanceof Error ? routeBaseQuery.error.message : '';
   const isAutoRefresh = Boolean(
     submittedRoute?.autoDepartAt &&
       activeRoute &&
-      routeWeatherQuery.isFetching &&
-      !routeWeatherQuery.isPlaceholderData,
+      routeBaseQuery.isFetching &&
+      !routeBaseQuery.isPlaceholderData,
   );
-  const isPlanning = routeWeatherQuery.isFetching && !isAutoRefresh;
-  const showSkeleton = routeWeatherQuery.isPlaceholderData && routeWeatherQuery.isFetching;
+  const isPlanning = routeBaseQuery.isFetching && !isAutoRefresh;
+  const showSkeleton = routeBaseQuery.isPlaceholderData && routeBaseQuery.isFetching;
 
   const value = useMemo<TripContextValue>(
     () => ({
       search,
       submittedRoute,
       autoDepartAtValue,
+      committedDepartAt,
+      previewDepartAt,
+      isPreviewing,
+      setPreviewDepartAt,
       activeRoute,
       selectedIndex: clampedSelectedIndex,
       selectedPoint,
       setSelectedIndex,
-      previewOffsetHours,
-      setPreviewOffsetHours,
       mapLayer,
       setMapLayer,
       units,
@@ -366,7 +375,7 @@ export function TripProvider({ children }: { children: ReactNode }) {
       isPlanning,
       isAutoRefresh,
       showSkeleton,
-      isFetching: routeWeatherQuery.isFetching,
+      isFetching: routeBaseQuery.isFetching,
       userCoord,
       setUserCoord,
       hasResolvedInitialLocation,
@@ -377,18 +386,20 @@ export function TripProvider({ children }: { children: ReactNode }) {
       clampedSelectedIndex,
       commitDepartureDate,
       commitPreviewDeparture,
+      committedDepartAt,
       error,
       hasResolvedInitialLocation,
       isAutoRefresh,
       isPlanning,
+      isPreviewing,
       mapLayer,
       planTrip,
-      previewOffsetHours,
-      routeWeatherQuery.isFetching,
+      previewDepartAt,
+      routeBaseQuery.isFetching,
       search,
       selectedPoint,
       setMapLayer,
-      setPreviewOffsetHours,
+      setPreviewDepartAt,
       setSelectedIndex,
       setUnits,
       showSkeleton,

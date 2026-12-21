@@ -2,19 +2,23 @@ import React, { useEffect, useMemo, useState } from 'react';
 import * as Haptics from 'expo-haptics';
 import { useRouter } from 'expo-router';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
-import { Calendar, Check, Clock, Map as MapIcon, Snowflake, Sparkles, Sun } from 'lucide-react-native';
+import { Calendar, Check, Clock, Map as MapIcon, RotateCcw, Snowflake, Sparkles, Sun } from 'lucide-react-native';
 import {
+  applyDepartureFilters,
   buildDepartureMatrix,
   buildPointsForDeparture,
+  buildScoreFactors,
+  DEFAULT_DEPARTURE_FILTERS,
   formatDayTime,
   formatDistance,
   formatDuration,
   formatTemp,
   formatTime,
-  matchesDepartureFilters,
+  getScoreTier,
+  msUntilNextMinute,
+  resolveDepartureSelection,
   scoreRoutePoints,
   type DepartureFilters,
-  type DepartureMatrixSlot,
   type ScoreTier,
 } from '@trip-weather/core';
 import { LivingSkyRibbon } from '../src/components/LivingSkyRibbon';
@@ -25,54 +29,72 @@ import { createThemedStyles } from '../src/theme';
 export default function DeparturesScreen() {
   const { styles, colors } = useStyles();
   const router = useRouter();
-  const { activeRoute, units, commitDepartureDate, setPreviewOffsetHours } = useTrip();
+  const { activeRoute, departAt, units, commitDepartureDate, setPreviewDepartAt } = useTrip();
 
-  const [filters, setFilters] = useState<DepartureFilters>({
-    avoidFreeze: false,
-    daylightOnly: false,
-    lowGlare: false,
-  });
+  const [filters, setFilters] = useState<DepartureFilters>(DEFAULT_DEPARTURE_FILTERS);
+  const [now, setNow] = useState<Date>(() => new Date());
 
-  const matrix = useMemo(() => {
+  // Refresh slot availability every minute while screen stays open
+  useEffect(() => {
+    let interval: ReturnType<typeof setInterval> | undefined;
+    const timeout = setTimeout(() => {
+      setNow(new Date());
+      interval = setInterval(() => setNow(new Date()), 60_000);
+    }, msUntilNextMinute());
+    return () => {
+      clearTimeout(timeout);
+      if (interval !== undefined) clearInterval(interval);
+    };
+  }, []);
+
+  const rawMatrix = useMemo(() => {
     if (!activeRoute) return null;
-    return buildDepartureMatrix(activeRoute.base, activeRoute.departAt, units);
-  }, [activeRoute, units]);
+    return buildDepartureMatrix(activeRoute.base, now);
+  }, [activeRoute?.base, now]);
+
+  const matrix = useMemo(
+    () => (rawMatrix ? applyDepartureFilters(rawMatrix, filters) : null),
+    [filters, rawMatrix],
+  );
 
   const [selectedDayIndex, setSelectedDayIndex] = useState(0);
   const [selectedSlotId, setSelectedSlotId] = useState<string | null>(null);
 
+  const { activeDay, selectedSlot } = useMemo(
+    () =>
+      matrix
+        ? resolveDepartureSelection(matrix, selectedDayIndex, selectedSlotId)
+        : { activeDay: null, selectedSlot: null },
+    [matrix, selectedDayIndex, selectedSlotId],
+  );
+
   useEffect(() => {
-    if (!matrix || matrix.days.length === 0) return;
-    const defaultSlot = matrix.bestSlot ?? matrix.days[0].slots.find((s) => s.available) ?? null;
-    if (defaultSlot) {
-      setSelectedDayIndex(defaultSlot.dayIndex);
-      setSelectedSlotId(defaultSlot.id);
+    if (!selectedSlot) return;
+    if (selectedSlotId !== selectedSlot.id) {
+      setSelectedSlotId(selectedSlot.id);
+      setSelectedDayIndex(selectedSlot.dayIndex);
     }
-  }, [matrix]);
+  }, [selectedSlot, selectedSlotId]);
 
-  const activeDay = useMemo(() => {
-    if (!matrix || matrix.days.length === 0) return null;
-    return matrix.days.find((d) => d.dayIndex === selectedDayIndex) ?? matrix.days[0];
-  }, [matrix, selectedDayIndex]);
+  const committedPoints = useMemo(() => {
+    if (!activeRoute) return null;
+    return buildPointsForDeparture(activeRoute.base, departAt);
+  }, [activeRoute?.base, departAt]);
 
-  const selectedSlot: DepartureMatrixSlot | null = useMemo(() => {
-    if (!matrix) return null;
-    for (const day of matrix.days) {
-      const found = day.slots.find((s) => s.id === selectedSlotId && s.available);
-      if (found) return found;
-    }
-    return matrix.bestSlot ?? activeDay?.slots.find((s) => s.available) ?? null;
-  }, [activeDay, matrix, selectedSlotId]);
-
-  const currentSummary = useMemo(
-    () => (activeRoute ? scoreRoutePoints(activeRoute.points) : null),
-    [activeRoute],
+  const committedSummary = useMemo(
+    () => (committedPoints ? scoreRoutePoints(committedPoints) : null),
+    [committedPoints],
   );
 
   const selectedPoints = useMemo(() => {
     if (!activeRoute || !selectedSlot) return null;
     return buildPointsForDeparture(activeRoute.base, selectedSlot.departAt);
-  }, [activeRoute, selectedSlot]);
+  }, [activeRoute?.base, selectedSlot]);
+
+  const selectedFactors = useMemo(
+    () => (selectedSlot?.summary ? buildScoreFactors(selectedSlot.summary, units) : []),
+    [selectedSlot?.summary, units],
+  );
 
   if (!activeRoute || !matrix) {
     return (
@@ -94,6 +116,11 @@ export default function DeparturesScreen() {
     void Haptics.selectionAsync();
   }
 
+  function resetFilters() {
+    setFilters(DEFAULT_DEPARTURE_FILTERS);
+    void Haptics.selectionAsync();
+  }
+
   function handleSelectDay(dayIndex: number) {
     setSelectedDayIndex(dayIndex);
     const day = matrix?.days.find((d) => d.dayIndex === dayIndex);
@@ -111,7 +138,7 @@ export default function DeparturesScreen() {
 
   function handlePreviewOnMap() {
     if (!selectedSlot) return;
-    setPreviewOffsetHours(selectedSlot.offsetHours);
+    setPreviewDepartAt(selectedSlot.departAt);
     void Haptics.selectionAsync();
     router.push('/map');
   }
@@ -175,13 +202,18 @@ export default function DeparturesScreen() {
                 Best: {matrix.days.find((d) => d.dayIndex === matrix.bestSlot!.dayIndex)?.dayLabel} {matrix.bestSlot.timeLabel} ({matrix.bestSlot.score})
               </Text>
             </Pressable>
+          ) : matrix.hasActiveFilters ? (
+            <Pressable style={styles.filterChip} onPress={resetFilters}>
+              <RotateCcw size={12} color={colors.accent} />
+              <Text style={styles.filterTextActive}>Reset filters</Text>
+            </Pressable>
           ) : null}
         </View>
 
         <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.dayStrip}>
           {matrix.days.map((day) => {
             const isSelected = activeDay?.dayIndex === day.dayIndex;
-            const bestTier = day.bestScore !== null ? tierColors(day.bestScore >= 85 ? 'great' : day.bestScore >= 70 ? 'good' : day.bestScore >= 55 ? 'fair' : 'poor') : null;
+            const bestTier = day.bestScore !== null ? tierColors(getScoreTier(day.bestScore)) : null;
             return (
               <Pressable
                 key={day.dayIndex}
@@ -194,7 +226,9 @@ export default function DeparturesScreen() {
                   <View style={[styles.dayScoreBadge, { backgroundColor: bestTier.bg, borderColor: bestTier.bd }]}>
                     <Text style={[styles.dayScoreText, { color: bestTier.fg }]}>{day.bestScore}</Text>
                   </View>
-                ) : null}
+                ) : (
+                  <Text style={styles.dayDate}>—</Text>
+                )}
               </Pressable>
             );
           })}
@@ -205,19 +239,19 @@ export default function DeparturesScreen() {
           <View style={styles.slotGrid}>
             {activeDay.slots.map((slot) => {
               const isSelected = selectedSlot?.id === slot.id;
-              const matches = matchesDepartureFilters(slot, filters);
+              const isDisabled = !slot.available || !slot.matchesFilters;
               const palette = slot.available ? tierColors(slot.tier) : null;
               return (
                 <Pressable
                   key={slot.id}
-                  disabled={!slot.available}
+                  disabled={isDisabled}
                   style={[
                     styles.slotTile,
                     slot.available && palette
                       ? { backgroundColor: palette.bg, borderColor: isSelected ? colors.text : palette.bd }
                       : styles.slotTileDisabled,
                     isSelected && styles.slotTileSelected,
-                    slot.available && !matches && styles.slotTileDimmed,
+                    slot.available && !slot.matchesFilters && styles.slotTileDimmed,
                   ]}
                   onPress={() => {
                     setSelectedSlotId(slot.id);
@@ -229,7 +263,11 @@ export default function DeparturesScreen() {
                     <>
                       <Text style={[styles.slotScore, { color: palette.fg }]}>{slot.score}</Text>
                       <Text style={[styles.slotSub, { color: palette.fg }]} numberOfLines={1}>
-                        {slot.isBest ? 'Best' : `${slot.summary?.peakPrecip ?? 0}% rain`}
+                        {!slot.matchesFilters
+                          ? 'Filtered'
+                          : slot.isBest
+                            ? 'Best'
+                            : `${slot.summary?.peakPrecip ?? 0}% rain`}
                       </Text>
                     </>
                   ) : (
@@ -243,7 +281,7 @@ export default function DeparturesScreen() {
       </View>
 
       {/* Window Inspector Card */}
-      {selectedSlot && selectedSlot.summary && selectedPoints ? (
+      {selectedSlot && selectedSlot.summary && selectedPoints && committedPoints ? (
         <View style={styles.card}>
           <View style={styles.inspectorTop}>
             <View style={styles.inspectorCopy}>
@@ -262,7 +300,7 @@ export default function DeparturesScreen() {
           {/* Driving Score Factor Breakdown */}
           <View style={styles.factorsSection}>
             <Text style={styles.sectionKicker}>DRIVING SCORE BREAKDOWN</Text>
-            {selectedSlot.factors.map((factor) => (
+            {selectedFactors.map((factor) => (
               <View key={factor.key} style={styles.factorRow}>
                 <Text style={styles.factorLabel}>{factor.label}</Text>
                 <View style={styles.factorTrack}>
@@ -282,12 +320,12 @@ export default function DeparturesScreen() {
           <View style={styles.compareSection}>
             <Text style={styles.sectionKicker}>SKY COMPARISON</Text>
             <LivingSkyRibbon
-              points={activeRoute.points}
+              points={committedPoints}
               selectedIndex={0}
               units={units}
               compact
-              label={`Current plan (${formatDayTime(activeRoute.departAt)})`}
-              trailingLabel={currentSummary ? `${currentSummary.score}/100` : undefined}
+              label={`Current plan (${formatDayTime(departAt)})`}
+              trailingLabel={committedSummary ? `${committedSummary.score}/100` : undefined}
             />
             <LivingSkyRibbon
               points={selectedPoints}
@@ -311,7 +349,22 @@ export default function DeparturesScreen() {
             </Pressable>
           </View>
         </View>
-      ) : null}
+      ) : (
+        <View style={styles.card}>
+          <Text style={styles.inspectorTitle}>No matching departure windows</Text>
+          <Text style={styles.inspectorSub}>
+            {matrix.hasActiveFilters
+              ? 'Every available departure over the next 7 days is excluded by your active filters.'
+              : 'No departure slots remain within the cached 7-day forecast window.'}
+          </Text>
+          {matrix.hasActiveFilters ? (
+            <Pressable style={styles.primaryBtn} onPress={resetFilters}>
+              <RotateCcw size={15} color="#FFFFFF" />
+              <Text style={styles.primaryBtnText}>Reset filters</Text>
+            </Pressable>
+          ) : null}
+        </View>
+      )}
 
       <View style={styles.footerNote}>
         <Clock size={13} color={colors.muted} />
@@ -379,6 +432,8 @@ const useStyles = createThemedStyles((colors) => StyleSheet.create({
   },
   filterTextActive: {
     color: colors.accent,
+    fontSize: 12,
+    fontWeight: '700',
   },
   card: {
     backgroundColor: colors.surface,

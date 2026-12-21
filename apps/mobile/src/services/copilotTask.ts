@@ -16,13 +16,15 @@ import {
   type UnitSystem,
 } from '@trip-weather/core';
 import {
+  clearActiveCopilotRouteBase,
+  loadActiveCopilotRouteBase,
   loadCopilotState,
   loadDrivePreferences,
-  loadLastRouteBase,
+  saveActiveCopilotRouteBase,
   saveCopilotState,
   saveDrivePreferences,
-  saveLastRouteBase,
   type CopilotMode,
+  type CopilotTrackingMode,
   type PersistedCopilotState,
 } from './storage';
 import {
@@ -135,11 +137,11 @@ export async function handleLocationSample(
   now: Date = new Date(),
   meta?: LocationSampleMeta,
 ): Promise<{ progress: CopilotProgress; newAlerts: CopilotAlert[] } | null> {
-  let [base, state] = await Promise.all([loadLastRouteBase(), loadCopilotState()]);
+  // Always read the isolated active Live Drive route base so planning another trip never overwrites it
+  let [base, state] = await Promise.all([loadActiveCopilotRouteBase(), loadCopilotState()]);
   if (!base || !state?.active) return null;
 
-  // In Free-Drive mode (Option 1 fallback), refresh the 30-mile forward heading corridor
-  // when the driver moves far enough, turns onto a new highway heading, or forecast ages out.
+  // In Free-Drive mode, refresh the 30-mile forward heading corridor without touching planner storage
   if (state.mode === 'free-drive' && !isRefreshingFreeDrive) {
     const heading =
       typeof meta?.heading === 'number' && Number.isFinite(meta.heading) && meta.heading >= 0
@@ -174,13 +176,14 @@ export async function handleLocationSample(
         base = refreshed.base;
         const nextState: PersistedCopilotState = {
           ...state,
+          routeToLabel: refreshed.toLabel,
           departAtMs: now.getTime(),
           freeDriveOrigin: coord,
           freeDriveHeading: heading ?? state.freeDriveHeading ?? null,
           freeDriveUpdatedAtMs: now.getTime(),
           notifiedAlertIds: [],
         };
-        await Promise.all([saveLastRouteBase(base), saveCopilotState(nextState)]);
+        await Promise.all([saveActiveCopilotRouteBase(base), saveCopilotState(nextState)]);
         state = nextState;
         notifySessionListeners(nextState);
       } catch {
@@ -236,7 +239,7 @@ export async function handleLocationSample(
     void Notifications.dismissNotificationAsync(COPILOT_ALERT_NOTIFICATION_ID).catch(() => {});
   }
 
-  if (isOverlaySupported()) {
+  if (isOverlaySupported() && state.trackingMode !== 'foreground-only') {
     const canShowPill = state.overlayEnabled !== false && (await canDrawOverlays());
     await showWeatherOverlay(
       buildOverlayPayload(progress.currentWeather, allUpcoming, state.units),
@@ -246,6 +249,15 @@ export async function handleLocationSample(
 
   listeners.forEach((listener) => listener(progress, newAlerts));
   return { progress, newAlerts };
+}
+
+export class BackgroundPermissionRequiredError extends Error {
+  constructor() {
+    super(
+      'Background location ("Allow all the time") is required for Live Drive weather alerts while navigating in Google Maps.',
+    );
+    this.name = 'BackgroundPermissionRequiredError';
+  }
 }
 
 export type StartCopilotOptions = {
@@ -258,13 +270,15 @@ export type StartCopilotOptions = {
   freeDriveHeading?: number | null;
   freeDriveOrigin?: Coordinate | null;
   skipPermissionPrompts?: boolean;
+  /** When true, abort startup instead of running a silent/frozen overlay if background GPS is denied. */
+  requireBackground?: boolean;
   announceStart?: boolean;
 };
 
 export async function startCopilotSession(
   route: RouteWeather,
   options: StartCopilotOptions,
-): Promise<{ backgroundGranted: boolean; overlayShown: boolean }> {
+): Promise<{ backgroundGranted: boolean; trackingMode: CopilotTrackingMode; overlayShown: boolean }> {
   if (Platform.OS === 'android') {
     await Notifications.setNotificationChannelAsync(COPILOT_ALERT_CHANNEL_ID, {
       name: 'Weather alerts',
@@ -298,6 +312,11 @@ export async function startCopilotSession(
     backgroundGranted = bg.status === 'granted';
   }
 
+  if (options.requireBackground && !backgroundGranted) {
+    throw new BackgroundPermissionRequiredError();
+  }
+
+  const trackingMode: CopilotTrackingMode = backgroundGranted ? 'background' : 'foreground-only';
   const overlayEnabled = options.overlayEnabled ?? true;
   const mode: CopilotMode = options.mode ?? 'route';
   const autoStarted = Boolean(options.autoStarted);
@@ -305,7 +324,9 @@ export async function startCopilotSession(
   const nextState: PersistedCopilotState = {
     active: true,
     mode,
+    trackingMode,
     autoStarted,
+    routeToLabel: route.toLabel,
     detectedDestination: options.detectedDestination ?? null,
     freeDriveHeading: mode === 'free-drive' ? (options.freeDriveHeading ?? null) : null,
     freeDriveOrigin: mode === 'free-drive' ? (options.freeDriveOrigin ?? route.fromCoord) : null,
@@ -317,50 +338,65 @@ export async function startCopilotSession(
     notifiedAlertIds: [],
   };
 
-  await saveLastRouteBase(route.base);
+  await saveActiveCopilotRouteBase(route.base);
   await saveCopilotState(nextState);
   syncNativeAutoStarted(autoStarted);
   notifySessionListeners(nextState);
 
-  // Start WeatherOverlayService first on Android so it owns the single ongoing foreground
-  // notification with a "Cancel" button (which removes both the pill and Co-Pilot).
   let overlayShown = false;
   const nativeOverlayActive = isOverlaySupported();
-  if (nativeOverlayActive && route.points[0]) {
-    const canShowPill = overlayEnabled && (await canDrawOverlays());
-    const initialProgress = locateOnRoute(route.fromCoord, route, new Date(), options.units);
-    const initialAlerts = detectUpcomingAlerts(initialProgress, new Set(), options.units);
-    overlayShown = await showWeatherOverlay(
-      buildOverlayPayload(route.points[0], initialAlerts, options.units),
-      { showPill: canShowPill },
-    );
-  }
 
-  if (backgroundGranted) {
-    const isStarted = await Location.hasStartedLocationUpdatesAsync(COPILOT_LOCATION_TASK);
-    if (isStarted) {
-      await Location.stopLocationUpdatesAsync(COPILOT_LOCATION_TASK);
+  try {
+    // Only show the system-wide overlay over other apps when background GPS is actually granted
+    if (backgroundGranted && nativeOverlayActive && route.points[0]) {
+      const canShowPill = overlayEnabled && (await canDrawOverlays());
+      const initialProgress = locateOnRoute(route.fromCoord, route, new Date(), options.units);
+      const initialAlerts = detectUpcomingAlerts(initialProgress, new Set(), options.units);
+      overlayShown = await showWeatherOverlay(
+        buildOverlayPayload(route.points[0], initialAlerts, options.units),
+        { showPill: canShowPill },
+      );
     }
 
-    await Location.startLocationUpdatesAsync(COPILOT_LOCATION_TASK, {
-      accuracy: Location.Accuracy.Balanced,
-      distanceInterval: 800, // update every ~0.5 miles
-      timeInterval: 30_000,
-      deferredUpdatesDistance: 1200,
-      showsBackgroundLocationIndicator: true,
-      ...(nativeOverlayActive
-        ? {}
-        : {
-            foregroundService: {
-              notificationTitle: 'Trip Weather',
-              notificationBody: route.toLabel,
-              notificationColor: '#1D7FE2',
-            },
-          }),
-    });
+    if (backgroundGranted) {
+      const isStarted = await Location.hasStartedLocationUpdatesAsync(COPILOT_LOCATION_TASK);
+      if (isStarted) {
+        await Location.stopLocationUpdatesAsync(COPILOT_LOCATION_TASK);
+      }
+
+      await Location.startLocationUpdatesAsync(COPILOT_LOCATION_TASK, {
+        accuracy: Location.Accuracy.Balanced,
+        distanceInterval: 800, // update every ~0.5 miles
+        timeInterval: 30_000,
+        deferredUpdatesDistance: 1200,
+        showsBackgroundLocationIndicator: true,
+        ...(nativeOverlayActive
+          ? {}
+          : {
+              foregroundService: {
+                notificationTitle: 'Trip Weather',
+                notificationBody: route.toLabel,
+                notificationColor: '#1D7FE2',
+              },
+            }),
+      });
+    }
+  } catch (err) {
+    // Roll back persisted state and overlay if background tracking registration fails
+    await hideWeatherOverlay().catch(() => {});
+    await clearActiveCopilotRouteBase().catch(() => {});
+    const rolledBack: PersistedCopilotState = {
+      ...nextState,
+      active: false,
+      autoStarted: false,
+    };
+    await saveCopilotState(rolledBack).catch(() => {});
+    syncNativeAutoStarted(false);
+    notifySessionListeners(rolledBack);
+    throw err;
   }
 
-  return { backgroundGranted, overlayShown };
+  return { backgroundGranted, trackingMode, overlayShown };
 }
 
 export async function stopCopilotSession(): Promise<void> {
@@ -377,6 +413,7 @@ export async function stopCopilotSession(): Promise<void> {
   await hideWeatherOverlay();
   void Notifications.dismissNotificationAsync(COPILOT_ALERT_NOTIFICATION_ID).catch(() => {});
   syncNativeAutoStarted(false);
+  await clearActiveCopilotRouteBase();
 
   const existing = await loadCopilotState();
   if (existing) {

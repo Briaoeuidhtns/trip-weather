@@ -8,6 +8,7 @@ import {
   formatSpeed,
   formatTemp,
   formatTime,
+  isSameDepartureMinute,
 } from '@trip-weather/core';
 import { LivingSkyRibbon } from '../components/LivingSkyRibbon';
 import { RouteMap } from '../components/RouteMap';
@@ -19,25 +20,31 @@ export default function MapPage() {
   const {
     search,
     activeRoute,
+    committedDepartAt,
+    isPreviewing,
+    setPreviewDepartAt,
     selectedIndex,
     selectedPoint,
     setSelectedIndex,
     mapLayer,
     setMapLayer,
-    previewOffsetHours,
-    setPreviewOffsetHours,
     commitPreviewDeparture,
     units,
     isPlanning,
+    showSkeleton,
   } = useTrip();
 
   return (
     <div className="page-shell">
       <SubpageHeader title="Interactive Route Map" />
 
-      {!activeRoute || !selectedPoint ? (
+      {showSkeleton || !activeRoute || !selectedPoint ? (
         <section className="card subpage-empty">
-          <p>{isPlanning ? 'Loading route map...' : 'Plan a drive on the overview page to explore the full route map.'}</p>
+          <p>
+            {showSkeleton || isPlanning
+              ? 'Loading route map...'
+              : 'Plan a drive on the overview page to explore the full route map.'}
+          </p>
           <Link to="/" search={search} className="primary-btn subpage-empty-btn">
             Back to planner
           </Link>
@@ -47,13 +54,17 @@ export default function MapPage() {
           {activeRoute.departureOptions.length > 1 ? (
             <div className="offset-strip" role="group" aria-label="Departure time shift">
               {activeRoute.departureOptions.map((opt) => {
-                const isSelected = opt.offsetHours === previewOffsetHours;
+                const isSelected = isSameDepartureMinute(opt.departAt, activeRoute.departAt);
                 return (
                   <button
                     key={opt.offsetHours}
                     type="button"
                     className={`filter-pill${isSelected ? ' is-active' : ''}`}
-                    onClick={() => setPreviewOffsetHours(opt.offsetHours)}
+                    onClick={() =>
+                      setPreviewDepartAt(
+                        isSameDepartureMinute(opt.departAt, committedDepartAt) ? null : opt.departAt,
+                      )
+                    }
                   >
                     <span>
                       {formatOffsetLabel(opt.offsetHours)} · {formatTime(opt.departAt)}
@@ -62,10 +73,10 @@ export default function MapPage() {
                   </button>
                 );
               })}
-              {previewOffsetHours !== 0 ? (
+              {isPreviewing ? (
                 <button type="button" className="commit-shift-btn" onClick={commitPreviewDeparture}>
                   <Clock size={14} />
-                  <span>Lock {formatTime(activeRoute.departAt)}</span>
+                  <span>Lock {formatDayTime(activeRoute.departAt)}</span>
                 </button>
               ) : null}
             </div>

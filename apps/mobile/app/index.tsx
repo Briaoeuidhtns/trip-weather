@@ -46,6 +46,7 @@ import {
   distanceFromStartMiles,
   DRIVING_SCORE_EXPLANATION,
   FAR_FROM_START_MILES,
+  FORECAST_HORIZON_DAYS,
   formatDayTime,
   formatDistance,
   formatDuration,
@@ -54,6 +55,7 @@ import {
   formatTemp,
   formatTime,
   formatVisibility,
+  isSameDepartureMinute,
   labelPlace,
   resolveGoogleMapsShareUrl,
   searchLocations,
@@ -70,6 +72,7 @@ import { WindshieldCompass } from '../src/components/WindshieldCompass';
 import { useTrip } from '../src/state/TripContext';
 import { createThemedStyles } from '../src/theme';
 import {
+  BackgroundPermissionRequiredError,
   startCopilotSession,
   stopCopilotSession,
 } from '../src/services/copilotTask';
@@ -90,17 +93,18 @@ export default function HomeScreen() {
     toggleUnits: handleToggleUnits,
     departAt,
     setDepartAt,
+    submitted,
+    lastRouteInput,
     submitTrip,
     activeRoute,
-    offlineBase,
     isUsingOfflineCache,
     isFetching,
     error: routeError,
     selectedIndex,
     selectedPoint,
     setSelectedIndex,
-    previewOffsetHours,
-    setPreviewOffsetHours,
+    isPreviewing,
+    setPreviewDepartAt,
     commitPreviewDeparture,
     mapLayer,
     setMapLayer,
@@ -221,27 +225,21 @@ export default function HomeScreen() {
     })();
   }, [hasShareIntent, shareIntent]);
 
-  // Handle deep links from static web app (?from=...&to=...&departAt=...)
+  // Sync form inputs when a trip is loaded from a root deep link or persisted cache
   useEffect(() => {
-    const handleUrl = (url: string) => {
-      const parsed = Linking.parse(url);
-      const qFrom = typeof parsed.queryParams?.from === 'string' ? parsed.queryParams.from : undefined;
-      const qTo = typeof parsed.queryParams?.to === 'string' ? parsed.queryParams.to : undefined;
-      if (qFrom && qTo) {
-        const now = new Date();
-        setFrom(qFrom);
-        setTo(qTo);
-        setWaypoints([]);
-        submitTrip({ from: qFrom, to: qTo, waypoints: [], departAtMs: now.getTime() });
-      }
-    };
-
-    void Linking.getInitialURL().then((url) => {
-      if (url) handleUrl(url);
-    });
-    const sub = Linking.addEventListener('url', ({ url }) => handleUrl(url));
-    return () => sub.remove();
-  }, [submitTrip]);
+    const source = submitted ?? lastRouteInput;
+    if (!source) return;
+    if (submitted) {
+      setFrom(submitted.from);
+      setTo(submitted.to);
+      setWaypoints(submitted.waypoints);
+      hasUserEditedFromRef.current = true;
+    } else if (!hasUserEditedFromRef.current) {
+      setFrom((prev) => (prev.trim().length === 0 ? source.from : prev));
+      setTo((prev) => (prev.trim().length === 0 ? source.to : prev));
+      setWaypoints((prev) => (prev.length === 0 ? source.waypoints : prev));
+    }
+  }, [lastRouteInput, submitted]);
 
   // Debounced location autocomplete
   useEffect(() => {
@@ -373,9 +371,32 @@ export default function HomeScreen() {
           voiceEnabled: prefs.voiceEnabled,
           overlayEnabled: prefs.overlayEnabled,
           units,
+          requireBackground: true,
         });
         void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
       } catch (err) {
+        if (err instanceof BackgroundPermissionRequiredError) {
+          Alert.alert(
+            'Background location needed',
+            err.message,
+            [
+              { text: 'Cancel', style: 'cancel' },
+              {
+                text: 'Open Maps only',
+                onPress: () => {
+                  void Linking.openURL(navUrl);
+                },
+              },
+              {
+                text: 'Open Settings',
+                onPress: () => {
+                  void Linking.openSettings();
+                },
+              },
+            ],
+          );
+          return;
+        }
         const message = err instanceof Error ? err.message : 'Could not start live drive tracking.';
         Alert.alert('Live Drive setup', message);
         return;
@@ -414,6 +435,7 @@ export default function HomeScreen() {
             voiceEnabled: prefs.voiceEnabled,
             overlayEnabled: prefs.overlayEnabled,
             units,
+            requireBackground: false,
           });
           router.push('/copilot');
         } catch (err) {
@@ -427,10 +449,14 @@ export default function HomeScreen() {
   }
 
   function openDeparturePicker() {
+    const minDate = new Date();
+    const maxDate = new Date(minDate.getTime() + FORECAST_HORIZON_DAYS * 86_400_000);
     if (Platform.OS === 'android') {
       DateTimePickerAndroid.open({
         value: departAt,
         mode: 'date',
+        minimumDate: minDate,
+        maximumDate: maxDate,
         onChange: (dateEvent, pickedDate) => {
           if (dateEvent.type !== 'set' || !pickedDate) return;
           const mergedDate = new Date(departAt);
@@ -461,7 +487,7 @@ export default function HomeScreen() {
   }
 
   function handleCommitPreviewDeparture() {
-    commitPreviewDeparture(from, to, waypoints);
+    commitPreviewDeparture();
   }
 
   function applyQuickDepart(preset: 'now' | '+2h' | 'tomorrow8am') {
@@ -525,8 +551,8 @@ export default function HomeScreen() {
                   {activeSession.mode === 'free-drive' ? 'Free-Drive active' : 'Live Drive active'}
                 </Text>
                 <Text style={styles.liveBannerSub} numberOfLines={1}>
-                  {activeSession.detectedDestination ||
-                    offlineBase?.toLabel ||
+                  {activeSession.routeToLabel ||
+                    activeSession.detectedDestination ||
                     'Tap to open live weather screen'}
                 </Text>
               </View>
@@ -852,7 +878,9 @@ export default function HomeScreen() {
             <View style={styles.calloutsList}>
               {activeRoute.callouts.map((c) => {
                 const isInteractive =
-                  typeof c.pointIndex === 'number' || typeof c.recommendedOffsetHours === 'number';
+                  typeof c.pointIndex === 'number' ||
+                  c.recommendedDepartAt !== undefined ||
+                  typeof c.recommendedOffsetHours === 'number';
                 const actionHint =
                   c.kind === 'timing'
                     ? '7-day'
@@ -874,8 +902,13 @@ export default function HomeScreen() {
                     ]}
                     onPress={() => {
                       void Haptics.selectionAsync();
-                      if (c.kind === 'timing' && typeof c.recommendedOffsetHours === 'number') {
-                        setPreviewOffsetHours(c.recommendedOffsetHours);
+                      if (c.kind === 'timing') {
+                        const target =
+                          c.recommendedDepartAt ??
+                          (typeof c.recommendedOffsetHours === 'number'
+                            ? new Date(departAt.getTime() + c.recommendedOffsetHours * 3_600_000)
+                            : null);
+                        setPreviewDepartAt(target);
                         router.push('/departures');
                       } else if (typeof c.pointIndex === 'number') {
                         setSelectedIndex(c.pointIndex);
@@ -975,13 +1008,13 @@ export default function HomeScreen() {
                   contentContainerStyle={styles.timingRow}
                 >
                   {activeRoute.departureOptions.map((opt) => {
-                    const isSelected = opt.offsetHours === previewOffsetHours;
+                    const isSelected = isSameDepartureMinute(opt.departAt, activeRoute.departAt);
                     return (
                       <Pressable
                         key={opt.offsetHours}
                         style={[styles.timingPill, isSelected && styles.timingPillSelected]}
                         onPress={() => {
-                          setPreviewOffsetHours(opt.offsetHours);
+                          setPreviewDepartAt(isSameDepartureMinute(opt.departAt, departAt) ? null : opt.departAt);
                           void Haptics.selectionAsync();
                         }}
                       >
@@ -1011,14 +1044,14 @@ export default function HomeScreen() {
                   })}
                 </ScrollView>
 
-                {previewOffsetHours !== 0 ? (
+                {isPreviewing ? (
                   <Pressable
                     style={styles.commitDepartBtn}
                     onPress={handleCommitPreviewDeparture}
                   >
                     <Clock size={14} color="#FFFFFF" />
                     <Text style={styles.commitDepartText}>
-                      Use {formatTime(activeRoute.departAt)} departure
+                      Use {formatDayTime(activeRoute.departAt)} departure
                     </Text>
                   </Pressable>
                 ) : null}
@@ -1132,6 +1165,8 @@ export default function HomeScreen() {
                   value={departAt}
                   mode="datetime"
                   display="spinner"
+                  minimumDate={new Date()}
+                  maximumDate={new Date(Date.now() + FORECAST_HORIZON_DAYS * 86_400_000)}
                   themeVariant={isDark ? 'dark' : 'light'}
                   onChange={(_, selectedDate) => {
                     if (selectedDate) setDepartAt(selectedDate);

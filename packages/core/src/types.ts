@@ -124,7 +124,10 @@ export type TripCallout = {
   detail: string;
   pointIndex?: number;
   recommendedOffsetHours?: number;
+  recommendedDepartAt?: Date;
 };
+
+export type ForecastCoverage = 'full' | 'partial' | 'out-of-range';
 
 export type CachedRouteBase = {
   fromLabel: string;
@@ -152,6 +155,7 @@ export type RouteWeather = {
   points: WeatherPoint[];
   callouts: TripCallout[];
   departureOptions: DepartureOption[];
+  forecastCoverage: ForecastCoverage;
   base: CachedRouteBase;
 };
 

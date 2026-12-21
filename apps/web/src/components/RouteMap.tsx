@@ -3,6 +3,7 @@ import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
 import { Maximize2 } from 'lucide-react';
 import {
+  buildColoredRouteSegments,
   colorForMapLayer,
   formatTemp,
   formatTime,
@@ -44,7 +45,8 @@ export function RouteMap({
 }: RouteMapProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const mapRef = useRef<L.Map | null>(null);
-  const overlayGroupRef = useRef<L.LayerGroup | null>(null);
+  const routeGroupRef = useRef<L.LayerGroup | null>(null);
+  const markerGroupRef = useRef<L.LayerGroup | null>(null);
   const lastRouteKeyRef = useRef<string>('');
   const legend = getMapLayerLegend(layer, units);
 
@@ -64,20 +66,22 @@ export function RouteMap({
     }).addTo(map);
 
     mapRef.current = map;
-    overlayGroupRef.current = L.layerGroup().addTo(map);
+    routeGroupRef.current = L.layerGroup().addTo(map);
+    markerGroupRef.current = L.layerGroup().addTo(map);
 
     return () => {
       map.remove();
       mapRef.current = null;
-      overlayGroupRef.current = null;
+      routeGroupRef.current = null;
+      markerGroupRef.current = null;
       lastRouteKeyRef.current = '';
     };
   }, []);
 
-  // Draw color-coded weather route segments & interactive stop pins
+  // Draw geographically-aligned color-coded route polylines (only when route or layer changes)
   useEffect(() => {
     const map = mapRef.current;
-    const group = overlayGroupRef.current;
+    const group = routeGroupRef.current;
     if (!map || !group) return;
 
     group.clearLayers();
@@ -91,24 +95,34 @@ export function RouteMap({
         lineCap: 'round',
       }).addTo(group);
 
-      // Partition geometry evenly across weather points so each segment carries its weather color
-      const segments = route.points.length;
-      for (let i = 0; i < latLngs.length - 1; i += 1) {
-        const pointIdx = Math.min(
-          segments - 1,
-          Math.floor((i / Math.max(1, latLngs.length - 1)) * segments),
-        );
-        const color = colorForMapLayer(route.points[pointIdx], layer);
-        L.polyline([latLngs[i], latLngs[i + 1]], {
-          color,
-          weight: 5,
-          opacity: 0.95,
-          lineCap: 'round',
-        }).addTo(group);
+      const segments = buildColoredRouteSegments(route.geometry, route.points, layer);
+      for (const seg of segments) {
+        L.polyline(
+          seg.coords.map((c) => [c.lat, c.lon] as [number, number]),
+          {
+            color: seg.color,
+            weight: 5,
+            opacity: 0.95,
+            lineCap: 'round',
+          },
+        ).addTo(group);
       }
     }
 
-    // Stop markers
+    const routeKey = `${route.fromCoord.lat},${route.fromCoord.lon}-${route.toCoord.lat},${route.toCoord.lon}`;
+    if (latLngs.length >= 2 && lastRouteKeyRef.current !== routeKey) {
+      lastRouteKeyRef.current = routeKey;
+      map.fitBounds(L.latLngBounds(latLngs), { padding: [28, 28] });
+    }
+  }, [layer, route]);
+
+  // Draw interactive stop markers separately so selecting a stop never redraws route polylines
+  useEffect(() => {
+    const group = markerGroupRef.current;
+    if (!group) return;
+
+    group.clearLayers();
+
     route.points.forEach((point, idx) => {
       const isSelected = idx === selectedIndex;
       const color = colorForMapLayer(point, layer);
@@ -127,12 +141,6 @@ export function RouteMap({
       marker.on('click', () => onSelectIndex(idx));
       marker.addTo(group);
     });
-
-    const routeKey = `${route.fromCoord.lat},${route.fromCoord.lon}-${route.toCoord.lat},${route.toCoord.lon}`;
-    if (latLngs.length >= 2 && lastRouteKeyRef.current !== routeKey) {
-      lastRouteKeyRef.current = routeKey;
-      map.fitBounds(L.latLngBounds(latLngs), { padding: [28, 28] });
-    }
   }, [layer, onSelectIndex, route, selectedIndex, units]);
 
   return (

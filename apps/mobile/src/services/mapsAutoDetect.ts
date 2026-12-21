@@ -16,7 +16,7 @@ import {
   type RouteWeather,
   type UnitSystem,
 } from '@trip-weather/core';
-import { startCopilotSession, stopCopilotSession } from './copilotTask';
+import { BackgroundPermissionRequiredError, startCopilotSession, stopCopilotSession } from './copilotTask';
 import { hideWeatherOverlay } from './overlay';
 import { loadCopilotState, loadDrivePreferences, loadLastRouteBase, loadUnits } from './storage';
 
@@ -218,15 +218,28 @@ async function handleNavStarted(event: AutoDetectEventPayload): Promise<void> {
     return;
   }
 
-  const fg = await Location.getForegroundPermissionsAsync();
-  if (fg.status !== 'granted') {
+  const [fg, bg] = await Promise.all([
+    Location.getForegroundPermissionsAsync(),
+    Location.getBackgroundPermissionsAsync(),
+  ]);
+  if (fg.status !== 'granted' || bg.status !== 'granted') {
     await hideWeatherOverlay();
-    await setNativeStatusNote('Location permission needed for auto-start');
+    await setNativeStatusNote(
+      fg.status !== 'granted'
+        ? 'Location permission needed for auto-start'
+        : 'Allow background location for Maps auto-start',
+    );
     try {
       await Notifications.scheduleNotificationAsync({
         content: {
-          title: 'Trip Weather needs Location access',
-          body: 'Open Trip Weather and grant Location permission to auto-start with Google Maps.',
+          title:
+            fg.status !== 'granted'
+              ? 'Trip Weather needs Location access'
+              : 'Trip Weather needs Background Location',
+          body:
+            fg.status !== 'granted'
+              ? 'Open Trip Weather and grant Location permission to auto-start with Google Maps.'
+              : 'Allow "All the time" location access so Live Drive can update while Google Maps is on screen.',
         },
         trigger: null,
       });
@@ -260,7 +273,25 @@ async function handleNavStarted(event: AutoDetectEventPayload): Promise<void> {
   const now = new Date();
   const capturedDest = event.destination?.trim() || nativeStatus.lastDestination?.trim() || null;
 
-  // Option 2: Try captured destination from Accessibility / notification first
+  const tryStart = async (
+    route: RouteWeather,
+    opts: Parameters<typeof startCopilotSession>[1],
+  ): Promise<boolean> => {
+    try {
+      await startCopilotSession(route, { ...opts, requireBackground: true });
+      return true;
+    } catch (err) {
+      await hideWeatherOverlay().catch(() => {});
+      if (err instanceof BackgroundPermissionRequiredError) {
+        await setNativeStatusNote('Allow background location for Maps auto-start');
+      } else {
+        await setNativeStatusNote('Could not start Live Drive tracking');
+      }
+      return false;
+    }
+  };
+
+  // Option 2: Try captured destination from notification first
   if (capturedDest) {
     // Reuse recent planned route if it already matches the captured destination
     if (
@@ -269,7 +300,7 @@ async function handleNavStarted(event: AutoDetectEventPayload): Promise<void> {
       isNearRoute(originCoord, lastBase, units)
     ) {
       const reusedRoute = evaluateRouteAtDeparture(lastBase, now, units);
-      await startCopilotSession(reusedRoute, {
+      const started = await tryStart(reusedRoute, {
         mode: 'route',
         autoStarted: true,
         detectedDestination: capturedDest,
@@ -278,13 +309,15 @@ async function handleNavStarted(event: AutoDetectEventPayload): Promise<void> {
         units,
         skipPermissionPrompts: true,
       });
-      await setNativeStatusNote(`Route to ${reusedRoute.toLabel}`);
+      if (started) {
+        await setNativeStatusNote(`Route to ${reusedRoute.toLabel}`);
+      }
       return;
     }
 
     const builtRoute = await buildRouteForScrapedDestination(originCoord, capturedDest, now, units);
     if (builtRoute) {
-      await startCopilotSession(builtRoute, {
+      const started = await tryStart(builtRoute, {
         mode: 'route',
         autoStarted: true,
         detectedDestination: capturedDest,
@@ -293,7 +326,9 @@ async function handleNavStarted(event: AutoDetectEventPayload): Promise<void> {
         units,
         skipPermissionPrompts: true,
       });
-      await setNativeStatusNote(`Auto-routed to ${builtRoute.toLabel}`);
+      if (started) {
+        await setNativeStatusNote(`Auto-routed to ${builtRoute.toLabel}`);
+      }
       return;
     }
   }
@@ -301,7 +336,7 @@ async function handleNavStarted(event: AutoDetectEventPayload): Promise<void> {
   // Secondary check: Resume a recently planned nearby route if no new destination was captured
   if (!capturedDest && isRealPlannedRoute(lastBase) && isNearRoute(originCoord, lastBase, units)) {
     const resumedRoute = evaluateRouteAtDeparture(lastBase, now, units);
-    await startCopilotSession(resumedRoute, {
+    const started = await tryStart(resumedRoute, {
       mode: 'route',
       autoStarted: true,
       detectedDestination: resumedRoute.toLabel,
@@ -310,14 +345,16 @@ async function handleNavStarted(event: AutoDetectEventPayload): Promise<void> {
       units,
       skipPermissionPrompts: true,
     });
-    await setNativeStatusNote(`Resumed planned route to ${resumedRoute.toLabel}`);
+    if (started) {
+      await setNativeStatusNote(`Resumed planned route to ${resumedRoute.toLabel}`);
+    }
     return;
   }
 
   // Option 1 Fallback: Heading-based Free-Drive corridor weather
   try {
     const freeDriveRoute = await buildHeadingCorridorWeather(originCoord, heading, speedMph, now, units);
-    await startCopilotSession(freeDriveRoute, {
+    const started = await tryStart(freeDriveRoute, {
       mode: 'free-drive',
       autoStarted: true,
       detectedDestination: null,
@@ -328,11 +365,14 @@ async function handleNavStarted(event: AutoDetectEventPayload): Promise<void> {
       units,
       skipPermissionPrompts: true,
     });
-    const label = heading !== null ? `Free-Drive (${headingLabel(heading)})` : 'Free-Drive (local sky)';
-    await setNativeStatusNote(
-      capturedDest ? `${label} · couldn't geocode "${capturedDest}"` : label,
-    );
+    if (started) {
+      const label = heading !== null ? `Free-Drive (${headingLabel(heading)})` : 'Free-Drive (local sky)';
+      await setNativeStatusNote(
+        capturedDest ? `${label} · couldn't geocode "${capturedDest}"` : label,
+      );
+    }
   } catch {
+    await hideWeatherOverlay().catch(() => {});
     await setNativeStatusNote('Weather fetch failed while starting');
   }
 }
@@ -364,17 +404,22 @@ async function handleDestinationUpdated(event: AutoDetectEventPayload): Promise<
   const builtRoute = await buildRouteForScrapedDestination(originCoord, capturedDest, new Date(), units);
   if (!builtRoute) return;
 
-  await startCopilotSession(builtRoute, {
-    mode: 'route',
-    autoStarted: true,
-    detectedDestination: capturedDest,
-    voiceEnabled: existingState.voiceEnabled,
-    overlayEnabled: existingState.overlayEnabled ?? true,
-    units,
-    skipPermissionPrompts: true,
-    announceStart: false,
-  });
-  await setNativeStatusNote(`Upgraded to route: ${builtRoute.toLabel}`);
+  try {
+    await startCopilotSession(builtRoute, {
+      mode: 'route',
+      autoStarted: true,
+      detectedDestination: capturedDest,
+      voiceEnabled: existingState.voiceEnabled,
+      overlayEnabled: existingState.overlayEnabled ?? true,
+      units,
+      skipPermissionPrompts: true,
+      requireBackground: true,
+      announceStart: false,
+    });
+    await setNativeStatusNote(`Upgraded to route: ${builtRoute.toLabel}`);
+  } catch {
+    await hideWeatherOverlay().catch(() => {});
+  }
 }
 
 async function handleNavStopped(): Promise<void> {

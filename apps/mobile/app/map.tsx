@@ -11,6 +11,7 @@ import {
   formatSpeed,
   formatTemp,
   formatTime,
+  isSameDepartureMinute,
 } from '@trip-weather/core';
 import { LivingSkyRibbon } from '../src/components/LivingSkyRibbon';
 import { RouteMap } from '../src/components/RouteMap';
@@ -24,13 +25,14 @@ export default function MapScreen() {
   const { height: windowHeight } = useWindowDimensions();
   const {
     activeRoute,
+    departAt,
     selectedIndex,
     selectedPoint,
     setSelectedIndex,
     mapLayer,
     setMapLayer,
-    previewOffsetHours,
-    setPreviewOffsetHours,
+    isPreviewing,
+    setPreviewDepartAt,
     commitPreviewDeparture,
     units,
   } = useTrip();
@@ -51,13 +53,13 @@ export default function MapScreen() {
       {activeRoute.departureOptions.length > 1 ? (
         <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.offsetRow}>
           {activeRoute.departureOptions.map((opt) => {
-            const isSelected = opt.offsetHours === previewOffsetHours;
+            const isSelected = isSameDepartureMinute(opt.departAt, activeRoute.departAt);
             return (
               <Pressable
                 key={opt.offsetHours}
                 style={[styles.offsetChip, isSelected && styles.offsetChipActive]}
                 onPress={() => {
-                  setPreviewOffsetHours(opt.offsetHours);
+                  setPreviewDepartAt(isSameDepartureMinute(opt.departAt, departAt) ? null : opt.departAt);
                   void Haptics.selectionAsync();
                 }}
               >
@@ -140,7 +142,7 @@ export default function MapScreen() {
             <ChevronRight size={15} color={colors.accent} />
           </Pressable>
 
-          {previewOffsetHours !== 0 ? (
+          {isPreviewing ? (
             <Pressable
               style={styles.lockBtn}
               onPress={() => {
@@ -148,7 +150,7 @@ export default function MapScreen() {
               }}
             >
               <Clock size={14} color="#FFFFFF" />
-              <Text style={styles.lockBtnText}>Lock {formatTime(activeRoute.departAt)}</Text>
+              <Text style={styles.lockBtnText}>Lock {formatDayTime(activeRoute.departAt)}</Text>
             </Pressable>
           ) : null}
         </View>

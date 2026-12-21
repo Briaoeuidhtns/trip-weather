@@ -1890,6 +1890,10 @@ input {
   box-shadow: 0 0 0 2px var(--sky-accent);
 }
 
+.hm-cell:disabled {
+  cursor: default;
+}
+
 .hm-cell.is-dimmed {
   opacity: 0.28;
 }

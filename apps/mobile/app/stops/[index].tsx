@@ -264,7 +264,16 @@ export default function StopDetailScreen() {
             })}
           </ScrollView>
         </View>
-      ) : null}
+      ) : (
+        <View style={styles.card}>
+          <View style={styles.freezeBanner}>
+            <AlertTriangle size={15} color={colors.dangerText} />
+            <Text style={styles.freezeText}>
+              Hourly forecast data is unavailable for this stop&apos;s ETA (outside the 7-day forecast horizon or expired offline cache).
+            </Text>
+          </View>
+        </View>
+      )}
     </ScrollView>
   );
 }

@@ -5,6 +5,7 @@ import {
   evaluateRouteAtDeparture,
   isValidTimeZone,
   parseDateTimeLocal,
+  resolvePreviewDepartAt,
   validateTripSearch,
   type LinkPreviewMeta,
   type TripSearchParams,
@@ -87,6 +88,7 @@ function buildPreviewCacheKey(origin: string, search: TripSearchParams): Request
   if (search.departAt) keyUrl.searchParams.set('departAt', search.departAt);
   if (search.tz) keyUrl.searchParams.set('tz', search.tz);
   if (search.units) keyUrl.searchParams.set('units', search.units);
+  if (search.previewAt) keyUrl.searchParams.set('previewAt', search.previewAt);
   if (search.offset) keyUrl.searchParams.set('offset', String(search.offset));
   return new Request(keyUrl.toString(), { method: 'GET' });
 }
@@ -105,13 +107,18 @@ async function resolveLiveLinkPreview(
   signal: AbortSignal,
 ): Promise<LinkPreviewMeta> {
   const units = search.units ?? 'imperial';
-  const offsetMs = (search.offset ?? 0) * 3_600_000;
-  const hasExplicitDeparture = Boolean(search.departAt || search.offset);
+  const hasExplicitDeparture = Boolean(search.departAt || search.previewAt || search.offset);
 
   const initialBaseDepart = search.departAt
     ? parseDateTimeLocal(search.departAt, search.tz ?? 'UTC')
     : new Date();
-  const initialDepart = new Date(initialBaseDepart.getTime() + offsetMs);
+  const initialPreview = resolvePreviewDepartAt(
+    initialBaseDepart,
+    search.previewAt,
+    search.tz ?? 'UTC',
+    search.offset,
+  );
+  const initialDepart = initialPreview ?? initialBaseDepart;
 
   let route = await buildRouteWeather(search.from, search.to, initialDepart, units, [], signal);
 
@@ -121,12 +128,20 @@ async function resolveLiveLinkPreview(
       : undefined;
   const effectiveTz = search.tz ?? originTz;
 
-  // If departAt was supplied without an explicit ?tz= param, re-interpret that wall-clock
-  // departure time in the origin's IANA timezone rather than the Worker's UTC clock.
-  if (search.departAt && !search.tz && originTz) {
-    const correctedBaseDepart = parseDateTimeLocal(search.departAt, originTz);
-    const correctedDepart = new Date(correctedBaseDepart.getTime() + offsetMs);
-    route = evaluateRouteAtDeparture(route.base, correctedDepart, units);
+  // If departAt or previewAt was supplied without an explicit ?tz= param, re-interpret that
+  // wall-clock time in the origin's IANA timezone rather than the Worker's UTC clock.
+  if ((search.departAt || search.previewAt) && !search.tz && originTz) {
+    const correctedBaseDepart = search.departAt
+      ? parseDateTimeLocal(search.departAt, originTz)
+      : new Date();
+    const correctedPreview = resolvePreviewDepartAt(
+      correctedBaseDepart,
+      search.previewAt,
+      originTz,
+      search.offset,
+    );
+    const correctedDepart = correctedPreview ?? correctedBaseDepart;
+    route = evaluateRouteAtDeparture(route.base, correctedDepart, units, correctedBaseDepart);
   }
 
   return buildRouteLinkPreview(route, {

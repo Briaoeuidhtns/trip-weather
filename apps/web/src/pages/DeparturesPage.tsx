@@ -1,16 +1,20 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Link, useNavigate } from '@tanstack/react-router';
-import { Calendar, Check, Map as MapIcon, Snowflake, Sparkles, Sun } from 'lucide-react';
+import { Link } from '@tanstack/react-router';
+import { Calendar, Check, Map as MapIcon, RotateCcw, Snowflake, Sparkles, Sun } from 'lucide-react';
 import {
+  applyDepartureFilters,
   buildDepartureMatrix,
   buildPointsForDeparture,
+  buildScoreFactors,
+  DEFAULT_DEPARTURE_FILTERS,
   formatDayTime,
   formatTemp,
   formatTime,
-  matchesDepartureFilters,
+  getScoreTier,
+  parseDateTimeLocal,
+  resolveDepartureSelection,
   scoreRoutePoints,
   type DepartureFilters,
-  type DepartureMatrixSlot,
 } from '@trip-weather/core';
 import { LivingSkyRibbon } from '../components/LivingSkyRibbon';
 import { SubpageHeader } from '../components/SubpageHeader';
@@ -18,67 +22,90 @@ import { WeatherGlyph } from '../components/WeatherGlyph';
 import { useTrip } from '../state/TripContext';
 
 export default function DeparturesPage() {
-  const navigate = useNavigate();
-  const { search, activeRoute, units, commitDepartureDate, setPreviewOffsetHours, isPlanning } = useTrip();
+  const {
+    search,
+    activeRoute,
+    committedDepartAt,
+    autoDepartAtValue,
+    units,
+    commitDepartureDate,
+    setPreviewDepartAt,
+    isPlanning,
+    showSkeleton,
+  } = useTrip();
 
-  const [filters, setFilters] = useState<DepartureFilters>({
-    avoidFreeze: false,
-    daylightOnly: false,
-    lowGlare: false,
-  });
+  const [filters, setFilters] = useState<DepartureFilters>(DEFAULT_DEPARTURE_FILTERS);
 
-  const matrix = useMemo(() => {
+  // Matrix depends only on route base + current minute clock (NOT units or preview timestamp!)
+  const rawMatrix = useMemo(() => {
     if (!activeRoute) return null;
-    return buildDepartureMatrix(activeRoute.base, activeRoute.departAt, units);
-  }, [activeRoute, units]);
+    return buildDepartureMatrix(activeRoute.base, parseDateTimeLocal(autoDepartAtValue));
+  }, [activeRoute?.base, autoDepartAtValue]);
+
+  const matrix = useMemo(
+    () => (rawMatrix ? applyDepartureFilters(rawMatrix, filters) : null),
+    [filters, rawMatrix],
+  );
 
   const [selectedDayIndex, setSelectedDayIndex] = useState(0);
   const [selectedSlotId, setSelectedSlotId] = useState<string | null>(null);
 
+  const { activeDay, selectedSlot } = useMemo(
+    () =>
+      matrix
+        ? resolveDepartureSelection(matrix, selectedDayIndex, selectedSlotId)
+        : { activeDay: null, selectedSlot: null },
+    [matrix, selectedDayIndex, selectedSlotId],
+  );
+
+  // Keep state synced when route changes or active filters invalidate the current selection
   useEffect(() => {
-    if (!matrix || matrix.days.length === 0) return;
-    const defaultSlot = matrix.bestSlot ?? matrix.days[0].slots.find((s) => s.available) ?? null;
-    if (defaultSlot) {
-      setSelectedDayIndex(defaultSlot.dayIndex);
-      setSelectedSlotId(defaultSlot.id);
+    if (!selectedSlot) return;
+    if (selectedSlotId !== selectedSlot.id) {
+      setSelectedSlotId(selectedSlot.id);
+      setSelectedDayIndex(selectedSlot.dayIndex);
     }
-  }, [matrix]);
+  }, [selectedSlot, selectedSlotId]);
 
-  const activeDay = useMemo(() => {
-    if (!matrix || matrix.days.length === 0) return null;
-    return matrix.days.find((d) => d.dayIndex === selectedDayIndex) ?? matrix.days[0];
-  }, [matrix, selectedDayIndex]);
+  const committedPoints = useMemo(() => {
+    if (!activeRoute) return null;
+    return buildPointsForDeparture(activeRoute.base, committedDepartAt);
+  }, [activeRoute?.base, committedDepartAt]);
 
-  const selectedSlot: DepartureMatrixSlot | null = useMemo(() => {
-    if (!matrix) return null;
-    for (const day of matrix.days) {
-      const found = day.slots.find((s) => s.id === selectedSlotId && s.available);
-      if (found) return found;
-    }
-    return matrix.bestSlot ?? activeDay?.slots.find((s) => s.available) ?? null;
-  }, [activeDay, matrix, selectedSlotId]);
-
-  const currentSummary = useMemo(
-    () => (activeRoute ? scoreRoutePoints(activeRoute.points) : null),
-    [activeRoute],
+  const committedSummary = useMemo(
+    () => (committedPoints ? scoreRoutePoints(committedPoints) : null),
+    [committedPoints],
   );
 
   const selectedPoints = useMemo(() => {
     if (!activeRoute || !selectedSlot) return null;
     return buildPointsForDeparture(activeRoute.base, selectedSlot.departAt);
-  }, [activeRoute, selectedSlot]);
+  }, [activeRoute?.base, selectedSlot]);
+
+  const selectedFactors = useMemo(
+    () => (selectedSlot?.summary ? buildScoreFactors(selectedSlot.summary, units) : []),
+    [selectedSlot?.summary, units],
+  );
 
   function toggleFilter(key: keyof DepartureFilters) {
     setFilters((prev) => ({ ...prev, [key]: !prev[key] }));
+  }
+
+  function resetFilters() {
+    setFilters(DEFAULT_DEPARTURE_FILTERS);
   }
 
   return (
     <div className="page-shell">
       <SubpageHeader title="7-Day Departure Planner" />
 
-      {!activeRoute || !matrix ? (
+      {showSkeleton || !activeRoute || !matrix ? (
         <section className="card subpage-empty">
-          <p>{isPlanning ? 'Loading route forecast...' : 'Plan a drive on the overview page to explore 7-day departure windows.'}</p>
+          <p>
+            {showSkeleton || isPlanning
+              ? 'Loading route forecast...'
+              : 'Plan a drive on the overview page to explore 7-day departure windows.'}
+          </p>
           <Link to="/" search={search} className="primary-btn subpage-empty-btn">
             Back to planner
           </Link>
@@ -122,6 +149,11 @@ export default function DeparturesPage() {
                 Best: {matrix.days.find((d) => d.dayIndex === matrix.bestSlot!.dayIndex)?.dayLabel}{' '}
                 {matrix.bestSlot.timeLabel} ({matrix.bestSlot.score}/100)
               </button>
+            ) : matrix.hasActiveFilters ? (
+              <button type="button" className="filter-pill" onClick={resetFilters}>
+                <RotateCcw size={14} />
+                <span>No matching windows · Reset</span>
+              </button>
             ) : null}
           </div>
 
@@ -134,7 +166,9 @@ export default function DeparturesPage() {
                     <Calendar size={16} />
                     <span>Departure score window</span>
                   </h3>
-                  <p className="card-sub">Computed locally from cached 7-day hourly forecasts (zero extra network calls)</p>
+                  <p className="card-sub">
+                    Computed locally from cached 7-day hourly forecasts (zero extra network calls)
+                  </p>
                 </div>
               </div>
 
@@ -156,10 +190,12 @@ export default function DeparturesPage() {
                         <strong>{day.dayLabel}</strong>
                         <span>{day.dateLabel}</span>
                         {day.bestScore !== null ? (
-                          <em className={`mono score-tier-${day.bestScore >= 85 ? 'great' : day.bestScore >= 70 ? 'good' : day.bestScore >= 55 ? 'fair' : 'poor'}`}>
+                          <em className={`mono score-tier-${getScoreTier(day.bestScore)}`}>
                             {day.bestScore}
                           </em>
-                        ) : null}
+                        ) : (
+                          <em className="mono">—</em>
+                        )}
                       </button>
                     );
                   })}
@@ -169,19 +205,25 @@ export default function DeparturesPage() {
                   <div className="dep-mobile-slots">
                     {activeDay.slots.map((slot) => {
                       const isSelected = selectedSlot?.id === slot.id;
-                      const matches = matchesDepartureFilters(slot, filters);
+                      const isDisabled = !slot.available || !slot.matchesFilters;
                       return (
                         <button
                           key={slot.id}
                           type="button"
-                          disabled={!slot.available}
-                          className={`hm-cell score-tier-${slot.tier}${isSelected ? ' is-selected' : ''}${slot.available && !matches ? ' is-dimmed' : ''}${!slot.available ? ' is-disabled' : ''}`}
+                          disabled={isDisabled}
+                          className={`hm-cell score-tier-${slot.tier}${isSelected ? ' is-selected' : ''}${slot.available && !slot.matchesFilters ? ' is-dimmed' : ''}${!slot.available ? ' is-disabled' : ''}`}
                           onClick={() => setSelectedSlotId(slot.id)}
                         >
                           <span className="hm-time">{slot.timeLabel}</span>
                           <strong className="mono hm-score">{slot.available ? slot.score : '—'}</strong>
                           <span className="hm-sub">
-                            {!slot.available ? '' : slot.isBest ? 'Best' : `${slot.summary?.peakPrecip ?? 0}% rain`}
+                            {!slot.available
+                              ? ''
+                              : !slot.matchesFilters
+                                ? 'Filtered'
+                                : slot.isBest
+                                  ? 'Best'
+                                  : `${slot.summary?.peakPrecip ?? 0}% rain`}
                           </span>
                         </button>
                       );
@@ -207,13 +249,13 @@ export default function DeparturesPage() {
                       </div>
                       {day.slots.map((slot) => {
                         const isSelected = selectedSlot?.id === slot.id;
-                        const matches = matchesDepartureFilters(slot, filters);
+                        const isDisabled = !slot.available || !slot.matchesFilters;
                         return (
                           <button
                             key={slot.id}
                             type="button"
-                            disabled={!slot.available}
-                            className={`hm-cell score-tier-${slot.tier}${isSelected ? ' is-selected' : ''}${slot.available && !matches ? ' is-dimmed' : ''}${!slot.available ? ' is-disabled' : ''}`}
+                            disabled={isDisabled}
+                            className={`hm-cell score-tier-${slot.tier}${isSelected ? ' is-selected' : ''}${slot.available && !slot.matchesFilters ? ' is-dimmed' : ''}${!slot.available ? ' is-disabled' : ''}`}
                             onClick={() => {
                               setSelectedDayIndex(day.dayIndex);
                               setSelectedSlotId(slot.id);
@@ -221,7 +263,13 @@ export default function DeparturesPage() {
                           >
                             <strong className="mono hm-score">{slot.available ? slot.score : '—'}</strong>
                             <span className="hm-sub">
-                              {!slot.available ? '' : slot.isBest ? 'Best' : `${slot.summary?.peakPrecip ?? 0}%`}
+                              {!slot.available
+                                ? ''
+                                : !slot.matchesFilters
+                                  ? 'Filtered'
+                                  : slot.isBest
+                                    ? 'Best'
+                                    : `${slot.summary?.peakPrecip ?? 0}%`}
                             </span>
                           </button>
                         );
@@ -233,7 +281,7 @@ export default function DeparturesPage() {
             </section>
 
             {/* Right Sticky Inspector */}
-            {selectedSlot && selectedSlot.summary && selectedPoints ? (
+            {selectedSlot && selectedSlot.summary && selectedPoints && committedPoints ? (
               <aside className="card dep-inspector">
                 <div className="inspector-head">
                   <div>
@@ -251,7 +299,7 @@ export default function DeparturesPage() {
 
                 <div className="factor-list">
                   <span className="section-kicker">Driving score factors</span>
-                  {selectedSlot.factors.map((f) => (
+                  {selectedFactors.map((f) => (
                     <div key={f.key} className="factor-row">
                       <span className="factor-name">{f.label}</span>
                       <div className="factor-track">
@@ -265,12 +313,12 @@ export default function DeparturesPage() {
                 <div className="sky-compare-stack">
                   <span className="section-kicker">Sky comparison</span>
                   <LivingSkyRibbon
-                    points={activeRoute.points}
+                    points={committedPoints}
                     selectedIndex={0}
                     units={units}
                     compact
-                    label={`Current plan (${formatDayTime(activeRoute.departAt)})`}
-                    trailingLabel={currentSummary ? `${currentSummary.score}/100` : undefined}
+                    label={`Current plan (${formatDayTime(committedDepartAt)})`}
+                    trailingLabel={committedSummary ? `${committedSummary.score}/100` : undefined}
                   />
                   <LivingSkyRibbon
                     points={selectedPoints}
@@ -294,23 +342,29 @@ export default function DeparturesPage() {
                   <button
                     type="button"
                     className="secondary-action-btn"
-                    onClick={() => {
-                      setPreviewOffsetHours(selectedSlot.offsetHours);
-                      void navigate({
-                        to: '/map',
-                        search: {
-                          ...search,
-                          offset: selectedSlot.offsetHours === 0 ? undefined : selectedSlot.offsetHours,
-                        },
-                      });
-                    }}
+                    onClick={() => setPreviewDepartAt(selectedSlot.departAt, { navigateTo: '/map' })}
                   >
                     <MapIcon size={15} />
                     <span>Preview on Map</span>
                   </button>
                 </div>
               </aside>
-            ) : null}
+            ) : (
+              <aside className="card dep-inspector subpage-empty">
+                <h3>No matching departure windows</h3>
+                <p className="card-sub">
+                  {matrix.hasActiveFilters
+                    ? 'Every available departure over the next 7 days is excluded by your active filters.'
+                    : 'No departure slots remain within the cached 7-day forecast window.'}
+                </p>
+                {matrix.hasActiveFilters ? (
+                  <button type="button" className="primary-btn subpage-empty-btn" onClick={resetFilters}>
+                    <RotateCcw size={14} />
+                    <span>Reset filters</span>
+                  </button>
+                ) : null}
+              </aside>
+            )}
           </div>
         </div>
       )}

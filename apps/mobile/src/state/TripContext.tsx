@@ -9,13 +9,18 @@ import React, {
 } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import * as Haptics from 'expo-haptics';
+import * as Linking from 'expo-linking';
 import { AppState } from 'react-native';
 import {
-  buildRouteWeather,
   clampStopIndex,
+  fetchRouteBase,
+  isSameDepartureMinute,
+  parseDateTimeLocal,
   resolveEvaluatedRoute,
+  resolvePreviewDepartAt,
   ROUTE_WEATHER_STALE_TIME_MS,
   routeWeatherQueryKey,
+  validateTripSearch,
   type CachedRouteBase,
   type MapLayer,
   type RouteWeather,
@@ -27,12 +32,15 @@ import { subscribeCopilotSession } from '../services/copilotTask';
 import {
   loadCopilotState,
   loadLastRouteBase,
+  loadLastRouteInput,
   loadSavedTrips,
   loadUnits,
   saveLastRouteBase,
+  saveLastRouteInput,
   saveTripsList,
   saveUnits,
   type PersistedCopilotState,
+  type StoredRouteInput,
 } from '../services/storage';
 
 export type SubmittedTrip = {
@@ -49,6 +57,7 @@ export type TripContextValue = {
   departAt: Date;
   setDepartAt: (next: Date) => void;
   submitted: SubmittedTrip | null;
+  lastRouteInput: StoredRouteInput | null;
   submitTrip: (trip: SubmittedTrip) => void;
   activeRoute: RouteWeather | null;
   offlineBase: CachedRouteBase | null;
@@ -58,10 +67,11 @@ export type TripContextValue = {
   selectedIndex: number;
   selectedPoint: WeatherPoint | null;
   setSelectedIndex: (index: number) => void;
-  previewOffsetHours: number;
-  setPreviewOffsetHours: (offsetHours: number) => void;
-  commitPreviewDeparture: (fallbackFrom?: string, fallbackTo?: string, fallbackWaypoints?: string[]) => void;
-  commitDepartureDate: (departAt: Date, fallbackFrom?: string, fallbackTo?: string, fallbackWaypoints?: string[]) => void;
+  previewDepartAt: Date | null;
+  isPreviewing: boolean;
+  setPreviewDepartAt: (next: Date | null) => void;
+  commitPreviewDeparture: () => void;
+  commitDepartureDate: (departAt: Date) => void;
   mapLayer: MapLayer;
   setMapLayer: (layer: MapLayer) => void;
   savedTrips: SavedTrip[];
@@ -77,36 +87,54 @@ export function TripProvider({ children }: { children: ReactNode }) {
   const [units, setUnitsState] = useState<UnitSystem>('imperial');
   const [departAt, setDepartAt] = useState<Date>(() => new Date());
   const [submitted, setSubmitted] = useState<SubmittedTrip | null>(null);
+  const [lastRouteInput, setLastRouteInput] = useState<StoredRouteInput | null>(null);
   const [offlineBase, setOfflineBase] = useState<CachedRouteBase | null>(null);
   const [savedTrips, setSavedTrips] = useState<SavedTrip[]>([]);
   const [selectedIndex, setSelectedIndexState] = useState(0);
   const [mapLayer, setMapLayer] = useState<MapLayer>('temp');
-  const [previewOffsetHours, setPreviewOffsetHours] = useState(0);
+  const [previewDepartAt, setPreviewDepartAtState] = useState<Date | null>(null);
   const [activeSession, setActiveSession] = useState<PersistedCopilotState | null>(null);
 
-  // Restore saved preferences, offline last trip, and active Live Drive state once at root
+  const submitTrip = useCallback((trip: SubmittedTrip) => {
+    setPreviewDepartAtState(null);
+    setSelectedIndexState(0);
+    setDepartAt(new Date(trip.departAtMs));
+    setSubmitted(trip);
+    const input: StoredRouteInput = {
+      from: trip.from,
+      to: trip.to,
+      waypoints: trip.waypoints,
+    };
+    setLastRouteInput(input);
+    void saveLastRouteInput(input);
+  }, []);
+
+  // Restore saved preferences, offline last trip + inputs, and active Live Drive state once at root
   useEffect(() => {
     let isMounted = true;
     void (async () => {
-      const [storedUnits, storedTrips, cachedBase, sessionState] = await Promise.all([
+      const [storedUnits, storedTrips, cachedBase, storedInput, sessionState] = await Promise.all([
         loadUnits(),
         loadSavedTrips(),
         loadLastRouteBase(),
+        loadLastRouteInput(),
         loadCopilotState(),
       ]);
       if (!isMounted) return;
       setUnitsState(storedUnits);
       setSavedTrips(storedTrips);
       setActiveSession(sessionState);
+      if (storedInput) {
+        setLastRouteInput(storedInput);
+      }
       if (cachedBase) {
         setOfflineBase(cachedBase);
       }
     })();
 
     const syncLiveState = () => {
-      void Promise.all([loadLastRouteBase(), loadCopilotState()]).then(([nextBase, nextSession]) => {
+      void loadCopilotState().then((nextSession) => {
         if (!isMounted) return;
-        if (nextBase) setOfflineBase(nextBase);
         setActiveSession(nextSession);
       });
     };
@@ -114,9 +142,6 @@ export function TripProvider({ children }: { children: ReactNode }) {
     const unsubSession = subscribeCopilotSession((nextState) => {
       if (!isMounted) return;
       setActiveSession(nextState);
-      void loadLastRouteBase().then((nextBase) => {
-        if (isMounted && nextBase) setOfflineBase(nextBase);
-      });
     });
 
     const appSub = AppState.addEventListener('change', (nextState) => {
@@ -132,6 +157,48 @@ export function TripProvider({ children }: { children: ReactNode }) {
     };
   }, []);
 
+  // Handle trip deep links at root so direct navigation to /map, /departures, /charts, or /stops works
+  useEffect(() => {
+    const handleUrl = (url: string) => {
+      const parsed = Linking.parse(url);
+      if (!parsed.queryParams) return;
+      const search = validateTripSearch(parsed.queryParams as Record<string, unknown>);
+      if (!search.from || !search.to) return;
+
+      const baseDepart = search.departAt
+        ? parseDateTimeLocal(search.departAt, search.tz)
+        : new Date();
+      const preview = resolvePreviewDepartAt(baseDepart, search.previewAt, search.tz, search.offset);
+
+      if (search.units) {
+        setUnitsState(search.units);
+        void saveUnits(search.units);
+      }
+      if (search.layer) {
+        setMapLayer(search.layer);
+      }
+      submitTrip({
+        from: search.from,
+        to: search.to,
+        waypoints: [],
+        departAtMs: baseDepart.getTime(),
+      });
+      if (preview) {
+        setPreviewDepartAtState(preview);
+      }
+      if (typeof search.stop === 'number') {
+        setSelectedIndexState(search.stop);
+      }
+    };
+
+    void Linking.getInitialURL().then((url) => {
+      if (url) handleUrl(url);
+    });
+    const sub = Linking.addEventListener('url', ({ url }) => handleUrl(url));
+    return () => sub.remove();
+  }, [submitTrip]);
+
+  // Query key depends ONLY on route inputs (origin, destination, waypoints), NOT departure time
   const queryKey = useMemo(
     () =>
       routeWeatherQueryKey(
@@ -140,38 +207,39 @@ export function TripProvider({ children }: { children: ReactNode }) {
               from: submitted.from,
               to: submitted.to,
               waypoints: submitted.waypoints,
-              departKey: submitted.departAtMs,
             }
           : null,
       ),
-    [submitted],
+    [submitted?.from, submitted?.to, submitted?.waypoints],
   );
 
-  const routeQuery = useQuery({
+  const routeBaseQuery = useQuery({
     queryKey,
     queryFn: async () => {
       if (!submitted) throw new Error('Missing route');
-      const result = await buildRouteWeather(
-        submitted.from,
-        submitted.to,
-        new Date(submitted.departAtMs),
-        units,
-        submitted.waypoints,
-      );
-      await saveLastRouteBase(result.base);
-      setOfflineBase(result.base);
-      return result;
+      const base = await fetchRouteBase(submitted.from, submitted.to, submitted.waypoints);
+      await Promise.all([
+        saveLastRouteBase(base),
+        saveLastRouteInput({
+          from: submitted.from,
+          to: submitted.to,
+          waypoints: submitted.waypoints,
+        }),
+      ]);
+      setOfflineBase(base);
+      return base;
     },
     enabled: submitted !== null,
     staleTime: ROUTE_WEATHER_STALE_TIME_MS,
   });
 
-  // Active route: live query result, or offline cached fallback if user opens app in a dead zone
+  // Active route: live fetched base, or offline cached fallback when no live query has completed
   const activeRoute = useMemo(() => {
-    const base = routeQuery.data?.base ?? (submitted ? null : offlineBase);
-    const baseDepart = routeQuery.data?.departAt ?? departAt;
-    return resolveEvaluatedRoute(base, baseDepart, previewOffsetHours, units);
-  }, [departAt, offlineBase, previewOffsetHours, routeQuery.data, submitted, units]);
+    const base = routeBaseQuery.data ?? (submitted ? null : offlineBase);
+    return resolveEvaluatedRoute(base, departAt, previewDepartAt, units);
+  }, [departAt, offlineBase, previewDepartAt, routeBaseQuery.data, submitted, units]);
+
+  const isPreviewing = Boolean(previewDepartAt && !isSameDepartureMinute(previewDepartAt, departAt));
 
   const clampedSelectedIndex = useMemo(
     () => clampStopIndex(selectedIndex, activeRoute?.points.length ?? 0),
@@ -185,7 +253,7 @@ export function TripProvider({ children }: { children: ReactNode }) {
   }, [activeRoute, clampedSelectedIndex, selectedIndex]);
 
   const selectedPoint = activeRoute ? activeRoute.points[clampedSelectedIndex] ?? activeRoute.points[0] : null;
-  const isUsingOfflineCache = Boolean(!routeQuery.data && offlineBase && activeRoute);
+  const isUsingOfflineCache = Boolean(!routeBaseQuery.data && offlineBase && activeRoute);
   const isSaved = Boolean(
     activeRoute &&
       savedTrips.some((t) => t.from === activeRoute.fromLabel && t.to === activeRoute.toLabel),
@@ -197,6 +265,17 @@ export function TripProvider({ children }: { children: ReactNode }) {
       setSelectedIndexState(next);
     },
     [activeRoute],
+  );
+
+  const setPreviewDepartAt = useCallback(
+    (next: Date | null) => {
+      if (!next || isSameDepartureMinute(next, departAt)) {
+        setPreviewDepartAtState(null);
+      } else {
+        setPreviewDepartAtState(new Date(next.getTime()));
+      }
+    },
+    [departAt],
   );
 
   const setUnits = useCallback(async (next: UnitSystem) => {
@@ -211,46 +290,23 @@ export function TripProvider({ children }: { children: ReactNode }) {
     void Haptics.selectionAsync();
   }, [units]);
 
-  const submitTrip = useCallback((trip: SubmittedTrip) => {
-    setPreviewOffsetHours(0);
-    setSelectedIndexState(0);
-    setDepartAt(new Date(trip.departAtMs));
-    setSubmitted(trip);
-  }, []);
-
+  // Committing a departure time re-evaluates locally without discarding offline cache or rebuilding the route
   const commitDepartureDate = useCallback(
-    (
-      committed: Date,
-      fallbackFrom?: string,
-      fallbackTo?: string,
-      fallbackWaypoints: string[] = [],
-    ) => {
+    (committed: Date) => {
       if (!activeRoute) return;
       const nextDate = new Date(committed.getTime());
       setDepartAt(nextDate);
-      setPreviewOffsetHours(0);
-      setSubmitted((prev) =>
-        prev
-          ? { ...prev, departAtMs: nextDate.getTime() }
-          : {
-              from: fallbackFrom?.trim() || activeRoute.fromLabel,
-              to: fallbackTo?.trim() || activeRoute.toLabel,
-              waypoints: fallbackWaypoints,
-              departAtMs: nextDate.getTime(),
-            },
-      );
+      setPreviewDepartAtState(null);
+      setSubmitted((prev) => (prev ? { ...prev, departAtMs: nextDate.getTime() } : null));
       void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
     },
     [activeRoute],
   );
 
-  const commitPreviewDeparture = useCallback(
-    (fallbackFrom?: string, fallbackTo?: string, fallbackWaypoints: string[] = []) => {
-      if (!activeRoute) return;
-      commitDepartureDate(activeRoute.departAt, fallbackFrom, fallbackTo, fallbackWaypoints);
-    },
-    [activeRoute, commitDepartureDate],
-  );
+  const commitPreviewDeparture = useCallback(() => {
+    if (!activeRoute) return;
+    commitDepartureDate(activeRoute.departAt);
+  }, [activeRoute, commitDepartureDate]);
 
   const toggleSaveTrip = useCallback(async () => {
     if (!activeRoute) return;
@@ -284,7 +340,7 @@ export function TripProvider({ children }: { children: ReactNode }) {
     [savedTrips],
   );
 
-  const error = routeQuery.error instanceof Error ? routeQuery.error : null;
+  const error = routeBaseQuery.error instanceof Error ? routeBaseQuery.error : null;
 
   const value = useMemo<TripContextValue>(
     () => ({
@@ -294,17 +350,19 @@ export function TripProvider({ children }: { children: ReactNode }) {
       departAt,
       setDepartAt,
       submitted,
+      lastRouteInput,
       submitTrip,
       activeRoute,
       offlineBase,
       isUsingOfflineCache,
-      isFetching: routeQuery.isFetching,
+      isFetching: routeBaseQuery.isFetching,
       error,
       selectedIndex: clampedSelectedIndex,
       selectedPoint,
       setSelectedIndex,
-      previewOffsetHours,
-      setPreviewOffsetHours,
+      previewDepartAt,
+      isPreviewing,
+      setPreviewDepartAt,
       commitPreviewDeparture,
       commitDepartureDate,
       mapLayer,
@@ -323,15 +381,18 @@ export function TripProvider({ children }: { children: ReactNode }) {
       commitPreviewDeparture,
       departAt,
       error,
+      isPreviewing,
       isSaved,
       isUsingOfflineCache,
+      lastRouteInput,
       mapLayer,
       offlineBase,
-      previewOffsetHours,
+      previewDepartAt,
       removeSavedTrip,
-      routeQuery.isFetching,
+      routeBaseQuery.isFetching,
       savedTrips,
       selectedPoint,
+      setPreviewDepartAt,
       setSelectedIndex,
       setUnits,
       submitTrip,

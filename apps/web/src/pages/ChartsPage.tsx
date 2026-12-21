@@ -22,6 +22,7 @@ import {
   formatSpeed,
   formatTemp,
   formatTime,
+  parseChartTooltipIndex,
 } from '@trip-weather/core';
 import { SubpageHeader } from '../components/SubpageHeader';
 import { useTrip } from '../state/TripContext';
@@ -29,7 +30,7 @@ import { useTrip } from '../state/TripContext';
 type AxisMode = 'eta' | 'dist';
 
 export default function ChartsPage() {
-  const { search, activeRoute, selectedIndex, selectedPoint, setSelectedIndex, units, isPlanning } = useTrip();
+  const { search, activeRoute, selectedIndex, selectedPoint, setSelectedIndex, units, isPlanning, showSkeleton } = useTrip();
   const [axisMode, setAxisMode] = useState<AxisMode>('eta');
   const [compareBest, setCompareBest] = useState(false);
 
@@ -70,8 +71,9 @@ export default function ChartsPage() {
   };
 
   function handleChartClick(state: { activeTooltipIndex?: number | string | null }) {
-    if (typeof state?.activeTooltipIndex === 'number') {
-      setSelectedIndex(state.activeTooltipIndex);
+    const idx = parseChartTooltipIndex(state?.activeTooltipIndex, mergedData.length);
+    if (idx !== null) {
+      setSelectedIndex(idx);
     }
   }
 
@@ -79,9 +81,9 @@ export default function ChartsPage() {
     <div className="page-shell">
       <SubpageHeader title="Synchronized Forecast Curves" />
 
-      {!activeRoute || !selectedPoint || mergedData.length < 2 ? (
+      {showSkeleton || !activeRoute || !selectedPoint || mergedData.length < 2 ? (
         <section className="card subpage-empty">
-          <p>{isPlanning ? 'Loading forecast curves...' : 'Plan a drive on the overview page to inspect synchronized charts.'}</p>
+          <p>{showSkeleton || isPlanning ? 'Loading forecast curves...' : 'Plan a drive on the overview page to inspect synchronized charts.'}</p>
           <Link to="/" search={search} className="primary-btn subpage-empty-btn">
             Back to planner
           </Link>

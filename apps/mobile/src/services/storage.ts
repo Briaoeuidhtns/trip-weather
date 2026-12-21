@@ -3,12 +3,20 @@ import type { CachedRouteBase, Coordinate, SavedTrip, UnitSystem } from '@trip-w
 
 const KEYS = {
   LAST_ROUTE_BASE: 'tripweather.lastRouteBase.v1',
+  LAST_ROUTE_INPUT: 'tripweather.lastRouteInput.v1',
+  ACTIVE_COPILOT_ROUTE_BASE: 'tripweather.activeCopilotRouteBase.v1',
   SAVED_TRIPS: 'tripweather.savedTrips.v1',
   UNITS: 'tripweather.units.v1',
   COPILOT_STATE: 'tripweather.copilotState.v1',
   VOICE_ID: 'tripweather.voiceId.v1',
   DRIVE_PREFS: 'tripweather.drivePrefs.v1',
 } as const;
+
+export type StoredRouteInput = {
+  from: string;
+  to: string;
+  waypoints: string[];
+};
 
 export type DrivePreferences = {
   voiceEnabled: boolean;
@@ -21,11 +29,14 @@ const DEFAULT_DRIVE_PREFS: DrivePreferences = {
 };
 
 export type CopilotMode = 'route' | 'free-drive';
+export type CopilotTrackingMode = 'background' | 'foreground-only';
 
 export type PersistedCopilotState = {
   active: boolean;
   mode?: CopilotMode;
+  trackingMode?: CopilotTrackingMode;
   autoStarted?: boolean;
+  routeToLabel?: string | null;
   detectedDestination?: string | null;
   freeDriveHeading?: number | null;
   freeDriveOrigin?: Coordinate | null;
@@ -49,6 +60,46 @@ export async function loadLastRouteBase(): Promise<CachedRouteBase | null> {
   } catch {
     return null;
   }
+}
+
+export async function saveLastRouteInput(input: StoredRouteInput): Promise<void> {
+  await AsyncStorage.setItem(KEYS.LAST_ROUTE_INPUT, JSON.stringify(input));
+}
+
+export async function loadLastRouteInput(): Promise<StoredRouteInput | null> {
+  const raw = await AsyncStorage.getItem(KEYS.LAST_ROUTE_INPUT);
+  if (!raw) return null;
+  try {
+    const parsed = JSON.parse(raw) as Partial<StoredRouteInput>;
+    if (typeof parsed.from !== 'string' || typeof parsed.to !== 'string') return null;
+    return {
+      from: parsed.from,
+      to: parsed.to,
+      waypoints: Array.isArray(parsed.waypoints)
+        ? parsed.waypoints.filter((w): w is string => typeof w === 'string')
+        : [],
+    };
+  } catch {
+    return null;
+  }
+}
+
+export async function saveActiveCopilotRouteBase(base: CachedRouteBase): Promise<void> {
+  await AsyncStorage.setItem(KEYS.ACTIVE_COPILOT_ROUTE_BASE, JSON.stringify(base));
+}
+
+export async function loadActiveCopilotRouteBase(): Promise<CachedRouteBase | null> {
+  const raw = await AsyncStorage.getItem(KEYS.ACTIVE_COPILOT_ROUTE_BASE);
+  if (!raw) return null;
+  try {
+    return JSON.parse(raw) as CachedRouteBase;
+  } catch {
+    return null;
+  }
+}
+
+export async function clearActiveCopilotRouteBase(): Promise<void> {
+  await AsyncStorage.removeItem(KEYS.ACTIVE_COPILOT_ROUTE_BASE);
 }
 
 export async function loadSavedTrips(): Promise<SavedTrip[]> {

@@ -22,6 +22,7 @@ import {
   formatDistance,
   formatDuration,
   formatTemp,
+  getAlertLookaheadMiles,
   locateOnRoute,
   metersToMiles,
   type CopilotAlert,
@@ -52,11 +53,13 @@ import {
   subscribeOverlayCancelled,
 } from '../src/services/overlay';
 import {
+  loadActiveCopilotRouteBase,
   loadCopilotState,
   loadLastRouteBase,
   loadVoiceId,
   saveVoiceId,
   type CopilotMode,
+  type CopilotTrackingMode,
 } from '../src/services/storage';
 import { getRankedEnglishVoices, previewVoice, stopSpeaking, type VoiceOption } from '../src/services/voice';
 
@@ -68,6 +71,7 @@ export default function CopilotScreen() {
   const [route, setRoute] = useState<RouteWeather | null>(null);
   const [units, setUnits] = useState<UnitSystem>('imperial');
   const [mode, setMode] = useState<CopilotMode>('route');
+  const [trackingMode, setTrackingMode] = useState<CopilotTrackingMode>('background');
   const [autoStarted, setAutoStarted] = useState(false);
   const [voiceEnabled, setVoiceEnabled] = useState(true);
   const [voices, setVoices] = useState<VoiceOption[]>([]);
@@ -84,17 +88,20 @@ export default function CopilotScreen() {
     let currentUnits: UnitSystem = 'imperial';
 
     async function syncFromStorage() {
-      const [base, state, visible] = await Promise.all([
+      const [activeBase, lastBase, state, visible] = await Promise.all([
+        loadActiveCopilotRouteBase(),
         loadLastRouteBase(),
         loadCopilotState(),
         isOverlayVisible(),
       ]);
+      const base = state?.active ? activeBase : activeBase ?? lastBase;
       if (!isMounted || !base) return null;
 
       const activeUnits = state?.units ?? 'imperial';
       currentUnits = activeUnits;
       setUnits(activeUnits);
       setMode(state?.mode ?? 'route');
+      setTrackingMode(state?.trackingMode ?? 'background');
       setAutoStarted(Boolean(state?.autoStarted));
       setVoiceEnabled(state?.voiceEnabled ?? true);
       setOverlayVisible(visible);
@@ -244,6 +251,7 @@ export default function CopilotScreen() {
   }
 
   const currentPoint = progress?.currentWeather ?? route?.points[0] ?? null;
+  const lookaheadMiles = route ? getAlertLookaheadMiles(route.points) : 35;
   const pctComplete =
     route && progress
       ? Math.max(0, Math.min(100, (progress.distanceTraveledMiles / Math.max(1, route.totalMiles)) * 100))
@@ -255,17 +263,40 @@ export default function CopilotScreen() {
         <Radio size={18} color={colors.successText} />
         <View style={styles.statusCopy}>
           <Text style={styles.statusTitle}>
-            {mode === 'free-drive' ? 'Free-Drive Active' : 'Live Drive Active'}
+            {mode === 'free-drive'
+              ? 'Free-Drive Active'
+              : trackingMode === 'foreground-only'
+                ? 'Live Drive Active (Foreground Only)'
+                : 'Live Drive Active'}
           </Text>
           <Text style={styles.statusSub}>
-            {autoStarted
-              ? mode === 'free-drive'
-                ? `Auto-started with Google Maps · watching ${formatDistance(30, units)} ahead along your heading`
-                : 'Auto-started with Google Maps · stops automatically when navigation ends'
-              : 'Monitors skies in the background while you navigate in Google Maps'}
+            {trackingMode === 'foreground-only'
+              ? 'Background location is off — keep this screen open for live GPS weather updates'
+              : autoStarted
+                ? mode === 'free-drive'
+                  ? `Auto-started with Google Maps · watching ${formatDistance(30, units)} ahead along your heading`
+                  : 'Auto-started with Google Maps · stops automatically when navigation ends'
+                : 'Monitors skies in the background while you navigate in Google Maps'}
           </Text>
         </View>
       </View>
+
+      {trackingMode === 'foreground-only' ? (
+        <View style={styles.offRouteCard}>
+          <AlertTriangle size={18} color={colors.warningText} />
+          <View style={styles.statusCopy}>
+            <Text style={styles.offRouteText}>
+              Background GPS is not enabled. Allow &ldquo;All the time&rdquo; location access in Settings to keep weather alerts updating while using Google Maps.
+            </Text>
+          </View>
+          <Pressable
+            style={styles.voiceTestBtn}
+            onPress={() => void Linking.openSettings()}
+          >
+            <Text style={styles.voiceTestText}>Settings</Text>
+          </Pressable>
+        </View>
+      ) : null}
 
       {mode !== 'free-drive' && progress?.isOffRoute ? (
         <View style={styles.offRouteCard}>
@@ -320,10 +351,10 @@ export default function CopilotScreen() {
 
           {/* Upcoming hazards ahead */}
           <View style={styles.card}>
-            <Text style={styles.kicker}>AHEAD OF YOU (NEXT {formatDistance(35, units).toUpperCase()})</Text>
+            <Text style={styles.kicker}>AHEAD OF YOU (NEXT {formatDistance(lookaheadMiles, units).toUpperCase()})</Text>
             {upcomingAlerts.length === 0 ? (
               <Text style={styles.clearAhead}>
-                Clear stretch ahead — no major rain, glare, wind, or freezing alerts in the next {formatDistance(35, units)}.
+                Clear stretch ahead — no major rain, glare, wind, or freezing alerts in the next {formatDistance(lookaheadMiles, units)}.
               </Text>
             ) : (
               upcomingAlerts.map((alert) => (
@@ -427,8 +458,8 @@ export default function CopilotScreen() {
             ) : null}
           </View>
 
-          {/* Floating overlay pill toggle (Android) */}
-          {isOverlaySupported() ? (
+          {/* Floating overlay pill toggle (Android, requires background GPS) */}
+          {isOverlaySupported() && trackingMode === 'background' ? (
             <View style={styles.toggleCard}>
               <View style={styles.toggleLeft}>
                 <Layers size={18} color={colors.accent} />

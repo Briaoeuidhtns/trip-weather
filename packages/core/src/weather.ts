@@ -3,6 +3,7 @@ import type {
   CachedRouteBase,
   Coordinate,
   DepartureOption,
+  ForecastCoverage,
   GeocodeResult,
   MapLayer,
   RawHourlySeries,
@@ -48,6 +49,8 @@ const METERS_PER_MILE = 1609.344;
 const FEET_PER_METER = 3.28084;
 const MAX_FORECAST_POINTS = 24;
 const DEPARTURE_OFFSETS_HOURS = [-2, -1, 0, 1, 2, 3, 4];
+export const FORECAST_HORIZON_DAYS = 7;
+export const FORECAST_BOUNDARY_TOLERANCE_MS = 30 * 60_000;
 
 export const DRIVING_SCORE_EXPLANATION =
   'Driving score (0–100) rates overall weather comfort across your entire drive at each departure time. Higher is smoother — it factors in rain and storm chance, snow or freezing temps, forward sun glare, and strong wind gusts. The highest-scoring window is marked Best.';
@@ -78,14 +81,12 @@ export async function searchLocations(query: string, signal?: AbortSignal): Prom
   return data.results ?? [];
 }
 
-export async function buildRouteWeather(
+export async function fetchRouteBase(
   from: string,
   to: string,
-  departAt: Date,
-  units: UnitSystem = 'imperial',
-  waypoints: string[] = [],
+  waypoints: readonly string[] = [],
   signal?: AbortSignal,
-): Promise<RouteWeather> {
+): Promise<CachedRouteBase> {
   const origin = await geocode(from, undefined, signal);
   const originCoord = toCoordinate(origin);
   const remainingQueries = [...waypoints.filter((w) => w.trim().length > 0), to];
@@ -101,7 +102,7 @@ export async function buildRouteWeather(
     lon,
   }));
 
-  const base: CachedRouteBase = {
+  return {
     fromLabel: labelPlace(places[0]),
     toLabel: labelPlace(places[places.length - 1]),
     fromCoord: coords[0],
@@ -114,7 +115,17 @@ export async function buildRouteWeather(
     forecasts,
     fetchedAtMs: Date.now(),
   };
+}
 
+export async function buildRouteWeather(
+  from: string,
+  to: string,
+  departAt: Date,
+  units: UnitSystem = 'imperial',
+  waypoints: readonly string[] = [],
+  signal?: AbortSignal,
+): Promise<RouteWeather> {
+  const base = await fetchRouteBase(from, to, waypoints, signal);
   return evaluateRouteAtDeparture(base, departAt, units);
 }
 
@@ -171,18 +182,68 @@ export async function buildHeadingCorridorWeather(
   return evaluateRouteAtDeparture(base, now, units);
 }
 
+export type ForecastWindow = {
+  minMs: number;
+  maxMs: number;
+  maxDepartMs: number;
+};
+
+export function getForecastWindow(base: CachedRouteBase): ForecastWindow | null {
+  const times = base.forecasts[0]?.timeUtcMs;
+  if (!times || times.length === 0) return null;
+  const minMs = times[0];
+  const maxMs = times[times.length - 1];
+  return {
+    minMs,
+    maxMs,
+    maxDepartMs: maxMs - base.totalMinutes * 60_000,
+  };
+}
+
+export function isEtaWithinForecast(
+  forecast: RawHourlySeries,
+  etaMs: number,
+  toleranceMs: number = FORECAST_BOUNDARY_TOLERANCE_MS,
+): boolean {
+  if (forecast.timeUtcMs.length === 0) return false;
+  const minMs = forecast.timeUtcMs[0];
+  const maxMs = forecast.timeUtcMs[forecast.timeUtcMs.length - 1];
+  return etaMs >= minMs - toleranceMs && etaMs <= maxMs + toleranceMs;
+}
+
+export function evaluateForecastCoverage(base: CachedRouteBase, departAt: Date): ForecastCoverage {
+  const window = getForecastWindow(base);
+  if (!window) return 'out-of-range';
+  const startMs = departAt.getTime();
+  const endMs = startMs + base.totalMinutes * 60_000;
+  const minBound = window.minMs - FORECAST_BOUNDARY_TOLERANCE_MS;
+  const maxBound = window.maxMs + FORECAST_BOUNDARY_TOLERANCE_MS;
+
+  if (endMs < minBound || startMs > maxBound) {
+    return 'out-of-range';
+  }
+  if (startMs >= minBound && endMs <= maxBound) {
+    return 'full';
+  }
+  return 'partial';
+}
+
 /**
  * Re-evaluates weather, sky colors, departure options, and callouts for a new departure time
  * using the already-fetched 7-day hourly forecast array (zero network calls).
+ * Pass `optionsAnchorDepartAt` when previewing a shift so the quick-shift strip stays anchored
+ * to the committed departure time instead of drifting on every click.
  */
 export function evaluateRouteAtDeparture(
   base: CachedRouteBase,
   departAt: Date,
   units: UnitSystem = 'imperial',
+  optionsAnchorDepartAt: Date = departAt,
 ): RouteWeather {
   const points = buildPointsForDeparture(base, departAt);
-  const departureOptions = computeDepartureOptions(base, departAt);
-  const callouts = generateTripCallouts(points, departureOptions, units);
+  const departureOptions = computeDepartureOptions(base, optionsAnchorDepartAt);
+  const forecastCoverage = evaluateForecastCoverage(base, departAt);
+  const callouts = generateTripCallouts(points, departureOptions, units, forecastCoverage);
 
   return {
     fromLabel: base.fromLabel,
@@ -196,6 +257,7 @@ export function evaluateRouteAtDeparture(
     points,
     callouts,
     departureOptions,
+    forecastCoverage,
     base,
   };
 }
@@ -219,6 +281,10 @@ export type RouteScoreSummary = {
   peakWind: number;
   peakCrosswind: number;
   freezingCount: number;
+  snowCount: number;
+  thunderstormCount: number;
+  freezeOrSnowCount: number;
+  /** Number of thunderstorm stretches (separated from snow/freezing stretches). */
   stormCount: number;
   hasNightDriving: boolean;
   minTemp: number;
@@ -241,6 +307,9 @@ export function scoreRoutePoints(points: WeatherPoint[]): RouteScoreSummary {
       peakWind: 0,
       peakCrosswind: 0,
       freezingCount: 0,
+      snowCount: 0,
+      thunderstormCount: 0,
+      freezeOrSnowCount: 0,
       stormCount: 0,
       hasNightDriving: false,
       minTemp: 0,
@@ -260,7 +329,10 @@ export function scoreRoutePoints(points: WeatherPoint[]): RouteScoreSummary {
   const peakWind = Math.max(...points.map((p) => p.windGusts));
   const peakCrosswind = Math.max(...points.map((p) => p.crosswindSpeed));
   const freezingCount = points.filter((p) => p.freezingRisk).length;
-  const stormCount = points.filter((p) => p.weatherKind === 'storm' || p.weatherKind === 'snow').length;
+  const snowCount = points.filter((p) => p.weatherKind === 'snow').length;
+  const thunderstormCount = points.filter((p) => p.weatherKind === 'storm').length;
+  const freezeOrSnowCount = points.filter((p) => p.freezingRisk || p.weatherKind === 'snow').length;
+  const stormCount = thunderstormCount;
   const hasNightDriving = points.some((p) => !p.isDay);
   const minTemp = Math.min(...points.map((p) => p.temperature));
   const maxTemp = Math.max(...points.map((p) => p.temperature));
@@ -269,7 +341,7 @@ export function scoreRoutePoints(points: WeatherPoint[]): RouteScoreSummary {
   const glarePenalty = peakGlare * 0.35;
   const windPenalty = Math.max(0, peakWind - 20) * 1.4;
   const freezePenalty = freezingCount * 18;
-  const stormPenalty = stormCount * 22;
+  const stormPenalty = (thunderstormCount + snowCount) * 22;
 
   const penalty = rainPenalty + glarePenalty + windPenalty + freezePenalty + stormPenalty;
   const score = Math.max(0, Math.min(100, Math.round(100 - penalty * 0.65)));
@@ -282,6 +354,9 @@ export function scoreRoutePoints(points: WeatherPoint[]): RouteScoreSummary {
     peakWind: Math.round(peakWind),
     peakCrosswind: Math.round(peakCrosswind),
     freezingCount,
+    snowCount,
+    thunderstormCount,
+    freezeOrSnowCount,
     stormCount,
     hasNightDriving,
     minTemp: Math.round(minTemp),
@@ -350,9 +425,28 @@ export function generateTripCallouts(
   points: WeatherPoint[],
   departureOptions: DepartureOption[],
   units: UnitSystem = 'imperial',
+  forecastCoverage: ForecastCoverage = 'full',
 ): TripCallout[] {
   const callouts: TripCallout[] = [];
   if (points.length === 0) return callouts;
+
+  if (forecastCoverage === 'out-of-range') {
+    callouts.push({
+      id: 'forecast-out-of-range',
+      severity: 'alert',
+      kind: 'summary',
+      title: `Outside ${FORECAST_HORIZON_DAYS}-day forecast window`,
+      detail: `Hourly forecasts only cover the next ${FORECAST_HORIZON_DAYS} days. Pick a departure within that window or refresh an expired offline cache.`,
+    });
+  } else if (forecastCoverage === 'partial') {
+    callouts.push({
+      id: 'forecast-partial',
+      severity: 'caution',
+      kind: 'summary',
+      title: `Part of this drive passes the ${FORECAST_HORIZON_DAYS}-day horizon`,
+      detail: 'Later stretches use the furthest available hourly forecast and may shift as your trip gets closer.',
+    });
+  }
 
   // 1. Freeze / Snow risk
   const freezeIndex = points.findIndex((p) => p.freezingRisk || p.weatherKind === 'snow');
@@ -468,6 +562,7 @@ export function generateTripCallouts(
       title: `Leaving ${absHours}h ${direction} looks smoother`,
       detail: `Shifting departure ${reason}.`,
       recommendedOffsetHours: bestOption.offsetHours,
+      recommendedDepartAt: bestOption.departAt,
     });
   }
 
@@ -683,9 +778,19 @@ function sampleRouteBase(route: OsrmRoute): Array<Omit<RoutePoint, 'eta'>> {
 }
 
 function downsampleGeometry(coords: [number, number][], maxPoints: number): [number, number][] {
-  if (coords.length <= maxPoints) return coords;
-  const step = (coords.length - 1) / (maxPoints - 1);
-  return Array.from({ length: maxPoints }, (_, i) => coords[Math.min(coords.length - 1, Math.round(i * step))]);
+  if (coords.length <= maxPoints || maxPoints < 2) return coords;
+  const segmentLengths = coords.slice(1).map((coord, index) => distanceMeters(coords[index], coord));
+  const totalDist = segmentLengths.reduce((sum, len) => sum + len, 0);
+  if (totalDist <= 0) {
+    const step = (coords.length - 1) / (maxPoints - 1);
+    return Array.from({ length: maxPoints }, (_, i) => coords[Math.min(coords.length - 1, Math.round(i * step))]);
+  }
+  return Array.from({ length: maxPoints }, (_, i) => {
+    if (i === 0) return coords[0];
+    if (i === maxPoints - 1) return coords[coords.length - 1];
+    const targetDist = (totalDist * i) / (maxPoints - 1);
+    return coordinateAtDistance(coords, segmentLengths, targetDist);
+  });
 }
 
 async function fetchBatchedForecasts(
@@ -1060,28 +1165,56 @@ function temperatureRange(
   end: Date,
   fallbackIndex: number,
 ): [number, number] {
+  const times = forecast.timeUtcMs;
+  if (times.length === 0) {
+    const fallback = forecast.temperatureF[fallbackIndex] ?? 0;
+    return [fallback, fallback];
+  }
+
   const startTime = Math.min(start.getTime(), end.getTime());
   const endTime = Math.max(start.getTime(), end.getTime());
-  const values = forecast.temperatureF.filter((_, index) => {
-    const time = forecast.timeUtcMs[index];
-    return time >= startTime && time <= endTime;
-  });
-  const safeValues = values.length > 0 ? values : [forecast.temperatureF[fallbackIndex]];
 
-  return [Math.min(...safeValues), Math.max(...safeValues)];
+  // Binary search for first index >= startTime
+  let lo = 0;
+  let hi = times.length;
+  while (lo < hi) {
+    const mid = (lo + hi) >>> 1;
+    if (times[mid] < startTime) lo = mid + 1;
+    else hi = mid;
+  }
+
+  let minTemp = Number.POSITIVE_INFINITY;
+  let maxTemp = Number.NEGATIVE_INFINITY;
+  let count = 0;
+  for (let i = lo; i < times.length && times[i] <= endTime; i += 1) {
+    const t = forecast.temperatureF[i];
+    if (t < minTemp) minTemp = t;
+    if (t > maxTemp) maxTemp = t;
+    count += 1;
+  }
+
+  if (count === 0) {
+    const fallback = forecast.temperatureF[fallbackIndex] ?? 0;
+    return [fallback, fallback];
+  }
+  return [minTemp, maxTemp];
 }
 
 function closestUtcIndex(timesMs: number[], targetMs: number): number {
-  let bestIndex = 0;
-  let bestDelta = Number.POSITIVE_INFINITY;
+  const n = timesMs.length;
+  if (n <= 1) return 0;
+  if (targetMs <= timesMs[0]) return 0;
+  if (targetMs >= timesMs[n - 1]) return n - 1;
 
-  for (let index = 0; index < timesMs.length; index += 1) {
-    const delta = Math.abs(timesMs[index] - targetMs);
-    if (delta < bestDelta) {
-      bestDelta = delta;
-      bestIndex = index;
-    }
+  let lo = 0;
+  let hi = n - 1;
+  while (lo < hi) {
+    const mid = (lo + hi) >>> 1;
+    if (timesMs[mid] < targetMs) lo = mid + 1;
+    else hi = mid;
   }
 
-  return bestIndex;
+  if (lo === 0) return 0;
+  const prev = lo - 1;
+  return Math.abs(timesMs[prev] - targetMs) <= Math.abs(timesMs[lo] - targetMs) ? prev : lo;
 }
