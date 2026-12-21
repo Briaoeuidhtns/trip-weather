@@ -81,7 +81,7 @@
   <body>
     <main>
       <h1>Trip Weather Privacy Policy</h1>
-      <p class="updated">Last updated: December 19, 2026</p>
+      <p class="updated">Last updated: December 20, 2026</p>
 
       <p>
         Trip Weather does not require an account, does not show ads, and does not sell, rent, or
@@ -102,22 +102,35 @@
           navigate in Google Maps.
         </li>
         <li>
-          <strong>External requests:</strong> Route coordinates are sent directly from your device
-          to OSRM (for driving route geometry) and Open-Meteo (for weather forecasts). Trip Weather
-          does not operate a backend server that stores your location history.
+          <strong>External requests:</strong> Route and location lookups are sent to OSRM (for
+          driving route geometry), Open-Meteo (for city search and weather forecasts), and
+          Nominatim / OpenStreetMap (as a fallback geocoder for street addresses or landmarks, and
+          for map tiles on the web app). When you share a trip link, our web worker may also look up
+          the places in that URL to generate a link preview card. Trip Weather does not operate a
+          server that stores your location history.
         </li>
       </ul>
 
       <h2>Android Notification Access</h2>
       <p>
         If you opt into "Auto-start with Google Maps" on Android, Trip Weather requests Android
-        Notification access solely to detect when Google Maps starts or ends an active turn-by-turn
-        navigation session.
+        Notification access to detect when Google Maps starts or ends an active turn-by-turn
+        navigation session and, when present in the Google Maps navigation banner, to read the
+        destination name so it can load your route forecast automatically.
       </p>
       <ul>
-        <li>Notifications from all apps other than Google Maps are ignored immediately.</li>
         <li>
-          No notification contents are logged, stored remotely, or transmitted off your device.
+          Notification processing runs only while "Auto-start with Google Maps" is turned on;
+          notifications from all apps other than Google Maps are ignored immediately.
+        </li>
+        <li>
+          If a destination name is extracted from an active Google Maps navigation notification, it
+          is used only to geocode that destination (via your device geocoder, Open-Meteo, or
+          Nominatim) and fetch your route weather, and is cleared when navigation ends.
+        </li>
+        <li>
+          No raw notification text is logged, stored on a remote server, or shared for tracking or
+          advertising.
         </li>
       </ul>
 

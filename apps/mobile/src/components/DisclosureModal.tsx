@@ -19,18 +19,18 @@ const DISCLOSURES: Record<DisclosureKind, DisclosureContent> = {
     body: 'Trip Weather collects location data in the background — even when the app is closed or not in use — to track your progress along your drive and alert you to upcoming rain, snow, wind, or sun glare while you navigate in Google Maps.',
     bullets: [
       'Used only while live drive alerts are active',
-      'Location coordinates are only sent to Open-Meteo to fetch road weather',
+      'Route coordinates are sent to OSRM (routing), Open-Meteo (weather), and Nominatim/OpenStreetMap (address lookup fallback)',
       'No location history is stored on a server or shared for ads',
     ],
     confirmLabel: 'Continue',
   },
   'notification-access': {
     title: 'Allow Notification access',
-    body: 'Trip Weather uses Notification access solely to detect when Google Maps starts or ends turn-by-turn navigation so live weather alerts can start and stop automatically.',
+    body: 'Trip Weather uses Notification access while Auto-start is enabled to detect when Google Maps starts or ends turn-by-turn navigation and, if shown in the navigation banner, read the destination name to load your route weather.',
     bullets: [
-      'Only checks Google Maps active navigation status on your device',
-      'Notifications from all other apps are ignored immediately',
-      'No notification text is logged, stored, or sent off your device',
+      'Runs only while Auto-start with Google Maps is turned on; notifications from all other apps are ignored immediately',
+      'If a destination name is present in the Maps banner, it may be geocoded (device geocoder, Open-Meteo, or Nominatim) to fetch your forecast and is cleared when navigation ends',
+      'No raw notification text is logged, stored on a remote server, or shared for ads',
     ],
     confirmLabel: 'Open Settings',
   },

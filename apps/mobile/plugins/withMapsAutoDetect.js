@@ -307,6 +307,11 @@ class MapsNotificationListener : NotificationListenerService() {
 
   override fun onListenerConnected() {
     super.onListenerConnected()
+    if (!MapsAutoDetectPrefs.isAutoDetectEnabled(this)) {
+      MapsAutoDetectPrefs.clearDestination(this)
+      MapsAutoDetectPrefs.setLastNavSubtext(this, null)
+      return
+    }
     try {
       val navSbn = findActiveMapsNavigationNotification()
       if (navSbn != null) {
@@ -314,6 +319,8 @@ class MapsNotificationListener : NotificationListenerService() {
       } else if (MapsAutoDetectPrefs.isNavActive(this)) {
         MapsAutoDetectPrefs.setNavActive(this, false)
         MapsAutoDetectPrefs.setDismissedForCurrentNav(this, false)
+        MapsAutoDetectPrefs.clearDestination(this)
+        MapsAutoDetectPrefs.setLastNavSubtext(this, null)
         MapsAutoDetectBridge.emitStatusChanged(this)
       }
     } catch (e: Exception) {
@@ -323,6 +330,7 @@ class MapsNotificationListener : NotificationListenerService() {
 
   override fun onNotificationPosted(sbn: StatusBarNotification?) {
     if (sbn == null || sbn.packageName != MAPS_PACKAGE) return
+    if (!MapsAutoDetectPrefs.isAutoDetectEnabled(this)) return
     if (!isNavigationNotification(sbn)) return
 
     cancelPendingStop()
@@ -438,8 +446,14 @@ class MapsNotificationListener : NotificationListenerService() {
   }
 
   private fun handleActiveMapsNavigation(sbn: StatusBarNotification) {
-    val (summary, destHint) = extractSummaryAndHint(sbn)
-    MapsAutoDetectPrefs.setLastNavSubtext(this, summary)
+    // Never inspect or retain notification contents when auto-detect is disabled
+    if (!MapsAutoDetectPrefs.isAutoDetectEnabled(this)) {
+      return
+    }
+
+    val (_, destHint) = extractSummaryAndHint(sbn)
+    // Do not persist raw notification subtext in SharedPreferences
+    MapsAutoDetectPrefs.setLastNavSubtext(this, null)
 
     if (!destHint.isNullOrBlank()) {
       MapsAutoDetectPrefs.saveDestination(this, destHint, "notification")
@@ -453,10 +467,6 @@ class MapsNotificationListener : NotificationListenerService() {
     MapsAutoDetectPrefs.setNavActive(this, true)
     MapsAutoDetectPrefs.setDismissedForCurrentNav(this, false)
     MapsAutoDetectBridge.emitStatusChanged(this)
-
-    if (!MapsAutoDetectPrefs.isAutoDetectEnabled(this)) {
-      return
-    }
 
     val freshDest = MapsAutoDetectPrefs.getFreshDestination(this)
     val destination = freshDest?.first
@@ -483,7 +493,7 @@ class MapsNotificationListener : NotificationListenerService() {
       context = this,
       eventType = MapsAutoDetectBridge.EVENT_NAV_STARTED,
       destination = destination,
-      navSubtext = summary,
+      navSubtext = null,
       destinationSource = destinationSource,
     )
   }
@@ -493,6 +503,7 @@ class MapsNotificationListener : NotificationListenerService() {
     MapsAutoDetectPrefs.setNavActive(this, false)
     MapsAutoDetectPrefs.setDismissedForCurrentNav(this, false)
     MapsAutoDetectPrefs.setLastNavSubtext(this, null)
+    MapsAutoDetectPrefs.clearDestination(this)
     MapsAutoDetectBridge.emitStatusChanged(this)
 
     if (!wasAutoStarted) {
@@ -595,6 +606,8 @@ class MapsAutoDetectModule(private val reactContext: ReactApplicationContext) :
   fun setAutoDetectEnabled(enabled: Boolean, promise: Promise) {
     MapsAutoDetectPrefs.setAutoDetectEnabled(reactContext, enabled)
     if (!enabled) {
+      MapsAutoDetectPrefs.clearDestination(reactContext)
+      MapsAutoDetectPrefs.setLastNavSubtext(reactContext, null)
       if (MapsAutoDetectPrefs.isAutoStartedSession(reactContext)) {
         MapsAutoDetectBridge.dispatchEvent(reactContext, MapsAutoDetectBridge.EVENT_NAV_STOPPED)
       }
