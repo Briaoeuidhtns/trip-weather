@@ -6,7 +6,7 @@ const {
   withMainApplication,
 } = require('expo/config-plugins');
 
-const SERVICE_KT = `package com.tripweather.app
+const SERVICE_KT = `package dev.lowork.tripweather
 
 import android.Manifest
 import android.app.Notification
@@ -39,9 +39,9 @@ import kotlin.math.abs
 
 class WeatherOverlayService : Service() {
   companion object {
-    const val ACTION_SHOW = "com.tripweather.app.overlay.SHOW"
-    const val ACTION_HIDE = "com.tripweather.app.overlay.HIDE"
-    const val ACTION_CANCEL_FROM_NOTIFICATION = "com.tripweather.app.overlay.CANCEL"
+    const val ACTION_SHOW = "dev.lowork.tripweather.overlay.SHOW"
+    const val ACTION_HIDE = "dev.lowork.tripweather.overlay.HIDE"
+    const val ACTION_CANCEL_FROM_NOTIFICATION = "dev.lowork.tripweather.overlay.CANCEL"
     const val EXTRA_EMOJI = "emoji"
     const val EXTRA_HEADLINE = "headline"
     const val EXTRA_SUBTEXT = "subtext"
@@ -502,7 +502,7 @@ class WeatherOverlayService : Service() {
 }
 `;
 
-const MODULE_KT = `package com.tripweather.app
+const MODULE_KT = `package dev.lowork.tripweather
 
 import android.content.Intent
 import android.net.Uri
@@ -611,7 +611,7 @@ class WeatherOverlayModule(private val reactContext: ReactApplicationContext) :
 }
 `;
 
-const PACKAGE_KT = `package com.tripweather.app
+const PACKAGE_KT = `package dev.lowork.tripweather
 
 import com.facebook.react.ReactPackage
 import com.facebook.react.bridge.NativeModule
@@ -675,7 +675,7 @@ function withWeatherOverlay(config) {
     async (mod) => {
       const targetDir = path.join(
         mod.modRequest.platformProjectRoot,
-        'app/src/main/java/com/tripweather/app',
+        'app/src/main/java/dev/lowork/tripweather',
       );
       fs.mkdirSync(targetDir, { recursive: true });
       fs.writeFileSync(path.join(targetDir, 'WeatherOverlayService.kt'), SERVICE_KT, 'utf8');
@@ -685,7 +685,7 @@ function withWeatherOverlay(config) {
       const proguardPath = path.join(mod.modRequest.platformProjectRoot, 'app/proguard-rules.pro');
       if (fs.existsSync(proguardPath)) {
         const proguard = fs.readFileSync(proguardPath, 'utf8');
-        const rule = '-keep class com.tripweather.app.WeatherOverlay** { *; }';
+        const rule = '-keep class dev.lowork.tripweather.WeatherOverlay** { *; }';
         if (!proguard.includes(rule)) {
           fs.writeFileSync(proguardPath, `${proguard.trimEnd()}\n${rule}\n`, 'utf8');
         }

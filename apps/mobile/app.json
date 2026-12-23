@@ -21,7 +21,7 @@
     "userInterfaceStyle": "automatic",
     "ios": {
       "supportsTablet": true,
-      "bundleIdentifier": "com.tripweather.app",
+      "bundleIdentifier": "dev.lowork.tripweather",
       "infoPlist": {
         "NSLocationWhenInUseUsageDescription": "Trip Weather uses your location to fill in your starting point and track progress along your route.",
         "NSLocationAlwaysAndWhenInUseUsageDescription": "Trip Weather tracks your route progress in the background to alert you to rain, snow, wind, or sun glare ahead while you navigate in Google Maps.",
@@ -29,7 +29,7 @@
       }
     },
     "android": {
-      "package": "com.tripweather.app",
+      "package": "dev.lowork.tripweather",
       "adaptiveIcon": {
         "foregroundImage": "./assets/adaptive-icon.png",
         "backgroundImage": "./assets/adaptive-icon-background.png",

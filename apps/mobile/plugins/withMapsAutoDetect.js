@@ -6,7 +6,7 @@ const {
   withMainApplication,
 } = require('expo/config-plugins');
 
-const PREFS_KT = `package com.tripweather.app
+const PREFS_KT = `package dev.lowork.tripweather
 
 import android.content.Context
 import androidx.core.app.NotificationManagerCompat
@@ -113,7 +113,7 @@ object MapsAutoDetectPrefs {
 }
 `;
 
-const BRIDGE_KT = `package com.tripweather.app
+const BRIDGE_KT = `package dev.lowork.tripweather
 
 import android.content.Context
 import android.util.Log
@@ -216,7 +216,7 @@ object MapsAutoDetectBridge {
 }
 `;
 
-const LISTENER_KT = `package com.tripweather.app
+const LISTENER_KT = `package dev.lowork.tripweather
 
 import android.app.Notification
 import android.os.Build
@@ -527,7 +527,7 @@ class MapsNotificationListener : NotificationListenerService() {
 }
 `;
 
-const MODULE_KT = `package com.tripweather.app
+const MODULE_KT = `package dev.lowork.tripweather
 
 import android.content.Intent
 import android.net.Uri
@@ -654,7 +654,7 @@ class MapsAutoDetectModule(private val reactContext: ReactApplicationContext) :
 }
 `;
 
-const PACKAGE_KT = `package com.tripweather.app
+const PACKAGE_KT = `package dev.lowork.tripweather
 
 import com.facebook.react.ReactPackage
 import com.facebook.react.bridge.NativeModule
@@ -725,7 +725,7 @@ function withMapsAutoDetect(config) {
     async (mod) => {
       const targetDir = path.join(
         mod.modRequest.platformProjectRoot,
-        'app/src/main/java/com/tripweather/app',
+        'app/src/main/java/dev/lowork/tripweather',
       );
       fs.mkdirSync(targetDir, { recursive: true });
       fs.writeFileSync(path.join(targetDir, 'MapsAutoDetectPrefs.kt'), PREFS_KT, 'utf8');
@@ -746,7 +746,7 @@ function withMapsAutoDetect(config) {
       const proguardPath = path.join(mod.modRequest.platformProjectRoot, 'app/proguard-rules.pro');
       if (fs.existsSync(proguardPath)) {
         const proguard = fs.readFileSync(proguardPath, 'utf8');
-        const rule = '-keep class com.tripweather.app.Maps** { *; }';
+        const rule = '-keep class dev.lowork.tripweather.Maps** { *; }';
         if (!proguard.includes(rule)) {
           fs.writeFileSync(proguardPath, `${proguard.trimEnd()}\n${rule}\n`, 'utf8');
         }
