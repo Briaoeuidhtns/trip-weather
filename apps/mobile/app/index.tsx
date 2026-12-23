@@ -169,11 +169,13 @@ export default function HomeScreen() {
     }
   }
 
-  // Default `From` to current GPS on first open
+  // Default `From` to current GPS on first open only when permission is already granted
   useEffect(() => {
     void (async () => {
+      const existing = await Location.getForegroundPermissionsAsync().catch(() => null);
+      if (existing?.status !== 'granted') return;
       setLocatingField('from');
-      const current = await resolveCurrentLocation(true);
+      const current = await resolveCurrentLocation(false);
       setLocatingField(null);
       if (current && !hasUserEditedFromRef.current) {
         setFrom((prev) => (prev.trim().length === 0 ? current.label : prev));
